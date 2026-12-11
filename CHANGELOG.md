@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-11
+
 ### Security
 - Built with Go 1.27.5 (was 1.27.3). `govulncheck` reports five standard
   library advisories as reachable under 1.27.3 and none under 1.27.5:
@@ -725,6 +727,7 @@ See the [release notes](https://github.com/KincaidYang/whois/releases/tag/v0.6.0
 See the [GitHub releases page](https://github.com/KincaidYang/whois/releases)
 for 0.5.x and earlier.
 
+[1.6.1]: https://github.com/KincaidYang/whois/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/KincaidYang/whois/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/KincaidYang/whois/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/KincaidYang/whois/compare/v1.4.0...v1.4.1
