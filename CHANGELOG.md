@@ -14,16 +14,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
-- Built with Go 1.27.4 (was 1.27.3), which fixes GO-2026-6859: a header race
-  in `net/http`'s `MaxBytesReader` could crash an HTTP/1 server. `/batch` and
-  `/mcp` wrap request bodies in `MaxBytesReader`, so the advisory was
-  reachable; `govulncheck` reports it under Go 1.27.3 and nothing under
-  1.27.4.
+- Built with Go 1.27.5 (was 1.27.3). `govulncheck` reports five standard
+  library advisories as reachable under 1.27.3 and none under 1.27.5:
+  - GO-2026-6859 (fixed in 1.27.4): a header race in `net/http`'s
+    `MaxBytesReader` could crash an HTTP/1 server. `/batch` and `/mcp` wrap
+    request bodies in `MaxBytesReader`.
+  - GO-2026-7051: converting a long, invalid Unicode hostname to ASCII could
+    use excessive CPU. The domain handler converts client-supplied names with
+    `golang.org/x/net/idna` (fixed in 0.64.0), so a client could trigger this
+    with a crafted name; `net/http` carries the same code for outgoing
+    request hosts (fixed in Go 1.27.5).
+  - GO-2026-7038: `encoding/json` could build a large number of unused error
+    values while decoding malicious input. Request bodies of `/batch` and
+    `/mcp` and upstream RDAP responses are decoded with it.
+  - GO-2026-7049: with an `https://` proxy configured, an encrypted
+    connection to the proxy could be pooled under a target host's address,
+    letting the proxy see later HTTPS requests to that host.
+  - GO-2026-7052: inefficient trailer deduplication in the HTTP/2 code that
+    upstream RDAP requests go through.
 
 ### Changed
-- `golang.org/x/net` 0.63.0 (was 0.62.0) and `github.com/prometheus/common`
-  0.74.0 (was 0.73.1). The other direct dependencies are already at their
-  latest releases.
+- `golang.org/x/net` 0.64.0 (was 0.62.0), `github.com/modelcontextprotocol/go-sdk`
+  1.9.0 (was 1.8.0), `github.com/redis/go-redis/v9` 9.24.1 (was 9.23.0) and
+  `github.com/prometheus/common` 0.74.0 (was 0.73.1).
 
 ## [1.6.0] - 2026-11-10
 
