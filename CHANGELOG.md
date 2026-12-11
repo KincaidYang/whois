@@ -37,6 +37,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `golang.org/x/net` 0.64.0 (was 0.62.0), `github.com/modelcontextprotocol/go-sdk`
   1.9.0 (was 1.8.0), `github.com/redis/go-redis/v9` 9.24.1 (was 9.23.0) and
   `github.com/prometheus/common` 0.74.0 (was 0.73.1).
+- Built-in IANA server lists refreshed (December 2026): 25 GMO Registry
+  TLDs, among them `.shop`, `.tokyo`, `.kyoto`, `.yokohama`, `.nagoya`,
+  `.okinawa`, `.gmo` and `.canon`, no longer have a WHOIS server — they are
+  still served over RDAP (`rdap.gmoregistry.net`), and `?raw=1` answers 404.
+  `.pr` gained an RDAP server (Identity Digital), so its lookups go to RDAP
+  first, and its WHOIS server moved from `whois.afilias-srs.net` to
+  `whois.identitydigital.services`. `.xihuan` was dropped from both lists —
+  IANA now marks the TLD as retired — so its lookups answer 404.
 
 ## [1.6.0] - 2026-11-10
 
