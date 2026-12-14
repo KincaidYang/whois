@@ -309,10 +309,11 @@ func unverifiedWhoisTTL(ctx context.Context, response, domain string) time.Durat
 	first, _, _ := strings.Cut(strings.TrimSpace(response), "\n")
 	slog.DebugContext(ctx, "WHOIS reply does not mention the queried domain; caching it briefly",
 		"domain", domain, "first_line", fmt.Sprintf("%.120q", strings.TrimSpace(first)))
-	if config.NegativeCacheExpiration > 0 {
-		return config.NegativeCacheExpiration
+	if config.NegativeCacheExpiration <= 0 {
+		return -1
 	}
-	return -1
+	// Never keep an unverified reply longer than a verified one would be.
+	return min(config.NegativeCacheExpiration, config.CacheExpiration)
 }
 
 // mentionsDomain reports whether a WHOIS reply contains the queried domain,

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/KincaidYang/whois/internal/config"
 	"github.com/KincaidYang/whois/internal/serverlist"
@@ -270,5 +271,24 @@ func TestWhoisVerifiedReplyFullTTL(t *testing.T) {
 	}
 	if got, want := maxAge(t, w), int(config.CacheExpiration.Seconds()); got != want {
 		t.Errorf("max-age = %d, want the full TTL %d", got, want)
+	}
+}
+
+// TestWhoisUnverifiedReplyNeverOutlivesRegularTTL verifies that with a
+// regular cache TTL shorter than the negative one, an unverified reply is
+// kept for the regular TTL, never longer than a verified reply would be.
+func TestWhoisUnverifiedReplyNeverOutlivesRegularTTL(t *testing.T) {
+	withMockWhoisServer(t, "Service temporarily unavailable\n", "zzwhoisonly")
+	origPos, origNeg := config.CacheExpiration, config.NegativeCacheExpiration
+	config.CacheExpiration, config.NegativeCacheExpiration = 30*time.Second, time.Minute
+	t.Cleanup(func() { config.CacheExpiration, config.NegativeCacheExpiration = origPos, origNeg })
+
+	w := httptest.NewRecorder()
+	newTestMux().ServeHTTP(w, httptest.NewRequest("GET", "/domain/shortttl.zzwhoisonly", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if got := maxAge(t, w); got != 30 {
+		t.Errorf("max-age = %d, want 30 (the regular TTL, which is shorter)", got)
 	}
 }
