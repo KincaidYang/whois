@@ -13,6 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Direct RDAP queries and the IANA bootstrap fetch now offer HTTP/2 alongside
+  HTTP/1.1 and use whichever the server picks. They were limited to HTTP/1.1
+  by accident: the custom dialer behind the outbound address check makes
+  `net/http` disable HTTP/2 unless it is requested explicitly, while proxied
+  queries already negotiated it. Registries that support HTTP/2 (Identity
+  Digital, PIR, CentralNic, GMO, Google, RIPE, APNIC among them) now serve
+  concurrent queries over one connection; the others (Verisign, Nominet,
+  DENIC, ARIN) keep using HTTP/1.1. The address check applies as before.
+
 ### Fixed
 - An integer `WHOIS_*` environment variable that doesn't parse (for example
   `WHOIS_PORT=80a`) used to be dropped without a word, leaving the config
