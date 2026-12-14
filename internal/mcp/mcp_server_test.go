@@ -3,15 +3,20 @@ package mcp
 import (
 	"context"
 	"io"
+	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/KincaidYang/whois/internal/config"
 	"github.com/KincaidYang/whois/internal/handlers"
 	"github.com/KincaidYang/whois/internal/metrics"
+	"github.com/KincaidYang/whois/internal/netguard"
+	"github.com/KincaidYang/whois/internal/serverlist"
 	"github.com/KincaidYang/whois/internal/utils"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/prometheus/client_golang/prometheus/testutil"
@@ -396,5 +401,99 @@ func TestRejectedToolCallsAreMetered(t *testing.T) {
 	}
 	if got := counter(toolTypeBatch, "429"); got != batchBefore+1 {
 		t.Errorf("over-budget 429 count = %v, want %v", got, batchBefore+1)
+	}
+}
+
+// TestDisconnectReleasesConcurrencySlot verifies that when a client using
+// protocol revision 2026-07-28 disconnects mid-call, the tool handler is
+// canceled and gives its concurrency slot back right away, instead of
+// holding it until RequestTimeout while the upstream stays silent.
+func TestDisconnectReleasesConcurrencySlot(t *testing.T) {
+	setupBatchTest(t, false, 10)
+	netguard.SetAllowPrivateForTesting(true)
+	t.Cleanup(func() { netguard.SetAllowPrivateForTesting(false) })
+
+	// A WHOIS server that accepts connections and never answers.
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var (
+		connsMu sync.Mutex
+		conns   []net.Conn
+	)
+	go func() {
+		for {
+			c, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			connsMu.Lock()
+			conns = append(conns, c)
+			connsMu.Unlock()
+		}
+	}()
+	orig := serverlist.TLDToWhoisServer
+	replaced := maps.Clone(orig)
+	replaced["zzhang"] = listener.Addr().String()
+	serverlist.TLDToWhoisServer = replaced
+	t.Cleanup(func() {
+		_ = listener.Close()
+		connsMu.Lock()
+		for _, c := range conns {
+			_ = c.Close()
+		}
+		connsMu.Unlock()
+		// The upstream query runs in a detached flight that outlives the
+		// call; let it finish (the closed connection fails it at once)
+		// before the deferred cleanups swap the cache and server list.
+		config.Wg.Wait()
+		serverlist.TLDToWhoisServer = orig
+	})
+
+	srv := httptest.NewServer(NewHandler("test"))
+	defer srv.Close()
+
+	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"whois_lookup",` +
+		`"arguments":{"query":"hang.zzhang"},"_meta":{` +
+		`"io.modelcontextprotocol/protocolVersion":"2026-07-28",` +
+		`"io.modelcontextprotocol/clientInfo":{"name":"test","version":"1"},` +
+		`"io.modelcontextprotocol/clientCapabilities":{}}}}`
+	ctx, cancel := context.WithCancel(context.Background())
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("Mcp-Protocol-Version", "2026-07-28")
+	req.Header.Set("Mcp-Method", "tools/call")
+	req.Header.Set("Mcp-Name", "whois_lookup")
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if resp, err := srv.Client().Do(req); err == nil {
+			_ = resp.Body.Close()
+		}
+	}()
+
+	// Wait until the call holds its slot, then disconnect.
+	deadline := time.Now().Add(5 * time.Second)
+	for len(config.ConcurrencyLimiter) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("tool call never took a concurrency slot")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	<-done
+
+	deadline = time.Now().Add(3 * time.Second)
+	for len(config.ConcurrencyLimiter) != 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("concurrency slot still held %v after the client disconnected", 3*time.Second)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

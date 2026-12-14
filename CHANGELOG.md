@@ -45,6 +45,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   caching is disabled. This affects the 141 TLDs that are served over WHOIS
   without a parser, among them `.ch`, `.at`, `.be`, `.dk`, `.es`, `.it` and
   `.ie`.
+- An MCP client on protocol revision 2026-07-28 that disconnected during a
+  tool call left the call running, holding one of the `server.rateLimit`
+  concurrency slots until the upstream answered or `RequestTimeout` (15 s)
+  passed. The call is now canceled as soon as the client goes away, freeing
+  the slot at once. The upstream query still completes in the background and
+  fills the cache. Clients on older protocol revisions are unaffected.
 
 ### Security
 - The outbound address check now looks through NAT64 addresses. On a host

@@ -270,5 +270,12 @@ func NewHandler(version string) http.Handler {
 		// stream, which the server's global WriteTimeout would cut short.
 		Stateless:    true,
 		JSONResponse: true,
+		// Under protocol revision 2026-07-28 the POST is the whole request
+		// lifecycle: once the client disconnects the answer can't be
+		// delivered. Cancel the tool handler then, so it gives back its
+		// concurrency slot at once instead of holding it until
+		// RequestTimeout. The upstream query itself runs in a detached flight
+		// and still fills the cache. Older revisions are unaffected.
+		PropagateRequestCancellation: true,
 	})
 }
