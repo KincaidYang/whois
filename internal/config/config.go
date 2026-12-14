@@ -52,6 +52,11 @@ var (
 	// Connections and redirects go through netguard, so an upstream answer or
 	// resolution can never steer a query to loopback, a private network or a
 	// metadata endpoint.
+	//
+	// Protocols offers HTTP/2 alongside HTTP/1.1 (ALPN): servers that support
+	// it multiplex concurrent queries over one connection, the rest keep
+	// answering over HTTP/1.1. It has to be set explicitly because the custom
+	// DialContext makes net/http fall back to HTTP/1.1 only.
 	HttpClient = &http.Client{
 		Timeout: 10 * time.Second,
 		Transport: &http.Transport{
@@ -63,6 +68,7 @@ var (
 			MaxIdleConns:        100,
 			MaxIdleConnsPerHost: 10,
 			IdleConnTimeout:     90 * time.Second,
+			Protocols:           httpProtocols(),
 		},
 		CheckRedirect: netguard.CheckRedirect,
 	}
@@ -493,6 +499,15 @@ func lowercaseAll(items []string) []string {
 		out[i] = strings.ToLower(s)
 	}
 	return out
+}
+
+// httpProtocols is the protocol set for upstream HTTPS clients: HTTP/1.1
+// and HTTP/2, negotiated per server.
+func httpProtocols() *http.Protocols {
+	p := new(http.Protocols)
+	p.SetHTTP1(true)
+	p.SetHTTP2(true)
+	return p
 }
 
 // validateListenAddr checks that s is a host:port listen address with a

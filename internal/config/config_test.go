@@ -3,6 +3,9 @@ package config
 import (
 	"bytes"
 	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
@@ -564,5 +567,36 @@ func TestValidateWarnsProxyPasswordWithoutUsername(t *testing.T) {
 	}
 	if strings.Contains(logs.String(), "secret") {
 		t.Error("the warning must not log the password")
+	}
+}
+
+// The shared upstream client negotiates HTTP/2 with servers that offer it,
+// despite its custom DialContext (which alone would limit it to HTTP/1.1),
+// and keeps HTTP/1.1 for servers that don't.
+func TestHttpClientNegotiatesHTTP2(t *testing.T) {
+	for _, serverH2 := range []bool{true, false} {
+		srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+		srv.EnableHTTP2 = serverH2
+		srv.StartTLS()
+
+		tr := HttpClient.Transport.(*http.Transport).Clone()
+		tr.TLSClientConfig = srv.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+		tr.TLSClientConfig.NextProtos = nil          // let Protocols decide what to offer
+		tr.DialContext = (&net.Dialer{}).DialContext // loopback; netguard would refuse it
+		client := &http.Client{Transport: tr}
+
+		resp, err := client.Get(srv.URL)
+		if err != nil {
+			t.Fatalf("server h2=%v: %v", serverH2, err)
+		}
+		_ = resp.Body.Close()
+		want := "HTTP/1.1"
+		if serverH2 {
+			want = "HTTP/2.0"
+		}
+		if resp.Proto != want {
+			t.Errorf("server h2=%v: negotiated %s, want %s", serverH2, resp.Proto, want)
+		}
+		srv.Close()
 	}
 }

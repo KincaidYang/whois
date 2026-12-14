@@ -33,6 +33,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it translates to, so private, loopback and metadata targets are refused,
   while NAT64 to public IPv4 registries keeps working on IPv6-only hosts.
 
+### Changed
+- Direct RDAP queries and the IANA bootstrap fetch now offer HTTP/2 alongside
+  HTTP/1.1 and use whichever the server picks. They were limited to HTTP/1.1
+  by accident: the custom dialer behind the outbound address check makes
+  `net/http` disable HTTP/2 unless it is requested explicitly, while proxied
+  queries already negotiated it. Registries that support HTTP/2 (Identity
+  Digital, PIR, CentralNic, GMO, Google, RIPE, APNIC among them) now serve
+  concurrent queries over one connection; the others (Verisign, Nominet,
+  DENIC, ARIN) keep using HTTP/1.1. The address check applies as before.
+
 ## [1.6.1] - 2026-12-11
 
 ### Security
