@@ -78,31 +78,37 @@ func finalizeDomainInfo(info *model.DomainInfo, domain string) {
 
 // whoisParsers is a map from top-level domain (TLD) to a function that can parse
 // the WHOIS response for that TLD into a DomainInfo structure.
-// Currently, it includes parsers for the following TLDs: cn, xn--fiqs8s, xn--fiqz9s,
-// hk, xn--j6w193g, tw, so, sb, sg, mo, ru, su, au, la, jp, eu, xn--e1a4c,
-// xn--qxa6a, kr, xn--3e0b707e.
+// A parser only runs for a TLD without an RDAP server: domain lookups prefer
+// RDAP, and ?raw output is never parsed. Registrations whose TLD has since
+// moved to RDAP are commented out below rather than deleted — the functions
+// and their tests stay — so a TLD that ever loses RDAP again can be switched
+// back with one line.
 // You can add parsers for other TLDs by adding them to this map.
 var whoisParsers = map[string]func(string, string) (model.DomainInfo, error){
-	"cn":           whois.ParseWhoisResponseCN,
-	"xn--fiqs8s":   whois.ParseWhoisResponseCN,
-	"xn--fiqz9s":   whois.ParseWhoisResponseCN,
-	"hk":           whois.ParseWhoisResponseHK,
-	"xn--j6w193g":  whois.ParseWhoisResponseHK,
-	"tw":           whois.ParseWhoisResponseTW,
-	"so":           whois.ParseWhoisResponseSO,
-	"sb":           whois.ParseWhoisResponseSB,
-	"sg":           whois.ParseWhoisResponseSG,
-	"mo":           whois.ParseWhoisResponseMO,
-	"ru":           whois.ParseWhoisResponseRU,
-	"su":           whois.ParseWhoisResponseRU,
-	"au":           whois.ParseWhoisResponseAU,
-	"la":           whois.ParseWhoisResponseLA,
-	"jp":           whois.ParseWhoisResponseJP,
-	"eu":           whois.ParseWhoisResponseEU,
-	"xn--e1a4c":    whois.ParseWhoisResponseEU,
-	"xn--qxa6a":    whois.ParseWhoisResponseEU,
-	"kr":           whois.ParseWhoisResponseKR,
-	"xn--3e0b707e": whois.ParseWhoisResponseKR,
+	"cn":          whois.ParseWhoisResponseCN,
+	"xn--fiqs8s":  whois.ParseWhoisResponseCN,
+	"xn--fiqz9s":  whois.ParseWhoisResponseCN,
+	"hk":          whois.ParseWhoisResponseHK,
+	"xn--j6w193g": whois.ParseWhoisResponseHK,
+	"so":          whois.ParseWhoisResponseSO,
+	"sb":          whois.ParseWhoisResponseSB,
+	"mo":          whois.ParseWhoisResponseMO,
+	"ru":          whois.ParseWhoisResponseRU,
+	"su":          whois.ParseWhoisResponseRU,
+	"la":          whois.ParseWhoisResponseLA,
+	"jp":          whois.ParseWhoisResponseJP,
+	"eu":          whois.ParseWhoisResponseEU,
+	"xn--e1a4c":   whois.ParseWhoisResponseEU,
+	"xn--qxa6a":   whois.ParseWhoisResponseEU,
+
+	// Disabled: these TLDs are served over RDAP now, so their parsers would
+	// never run. Re-enable a line if a TLD loses its RDAP server, after
+	// checking the parser against the registry's current output.
+	// "tw":           whois.ParseWhoisResponseTW, // "status" left comma-joined
+	// "sg":           whois.ParseWhoisResponseSG, // predates SGNIC's current format
+	// "au":           whois.ParseWhoisResponseAU,
+	// "kr":           whois.ParseWhoisResponseKR,
+	// "xn--3e0b707e": whois.ParseWhoisResponseKR, // .한국
 }
 
 // HandleDomain function is used to handle the HTTP request for querying the RDAP (Registration Data Access Protocol) or WHOIS information for a given domain.
