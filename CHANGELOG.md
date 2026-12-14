@@ -24,6 +24,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a token as the username with an empty password). A password without a
   username is still unusable, and startup now logs a warning about it instead
   of ignoring it silently.
+- A WHOIS reply for a TLD without a parser (the `unparsed: true` response)
+  and `?raw=1` output used to be cached for the full `cache.expiration`
+  whatever it said, so a rate-limit or maintenance notice from the registry
+  was served to every client asking about that name for an hour. Such a reply
+  now keeps the full TTL only when it contains the queried domain (in ASCII
+  or Unicode form); otherwise it is still returned but cached only for
+  `cache.negativeExpiration` (60 s by default, and never longer than
+  `cache.expiration`), or not at all when negative
+  caching is disabled. This affects the 141 TLDs that are served over WHOIS
+  without a parser, among them `.ch`, `.at`, `.be`, `.dk`, `.es`, `.it` and
+  `.ie`.
 
 ### Security
 - The outbound address check now looks through NAT64 addresses. On a host

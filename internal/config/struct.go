@@ -98,7 +98,9 @@ type Config struct {
 		// (default: 3600).
 		Expiration int `json:"expiration" yaml:"expiration"`
 		// NegativeExpiration is how long (in seconds) "not found" / "denied"
-		// results are cached to avoid hammering upstream servers. Default: 60.
+		// results are cached to avoid hammering upstream servers; it also caps
+		// how long an unparsed WHOIS reply that does not mention the queried
+		// domain is cached. Default: 60.
 		// Set to a negative value to disable negative caching.
 		NegativeExpiration int `json:"negativeExpiration" yaml:"negativeExpiration"`
 		// RequireRedis makes startup fail when Redis is unavailable instead of

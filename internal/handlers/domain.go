@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
+	"github.com/KincaidYang/whois/internal/config"
 	"github.com/KincaidYang/whois/internal/model"
 	"github.com/KincaidYang/whois/internal/rdap"
 	"github.com/KincaidYang/whois/internal/serverlist"
@@ -237,7 +240,11 @@ func queryWhoisRaw(ctx context.Context, domain, tld string) (queryOutcome, error
 		return queryOutcome{}, err
 	}
 
-	return queryOutcome{body: queryResult, contentType: "text/plain; charset=utf-8"}, nil
+	return queryOutcome{
+		body:        queryResult,
+		contentType: "text/plain; charset=utf-8",
+		ttl:         unverifiedWhoisTTL(ctx, queryResult, domain),
+	}, nil
 }
 
 // queryWhoisDomain queries WHOIS for a domain, parsing the response when a
@@ -263,7 +270,11 @@ func queryWhoisDomain(ctx context.Context, domain, tld string) (queryOutcome, er
 		if err != nil {
 			return queryOutcome{}, err
 		}
-		return queryOutcome{body: string(resultBytes), contentType: "application/json"}, nil
+		return queryOutcome{
+			body:        string(resultBytes),
+			contentType: "application/json",
+			ttl:         unverifiedWhoisTTL(ctx, queryResult, domain),
+		}, nil
 	}
 
 	var domainInfo model.DomainInfo
@@ -280,4 +291,41 @@ func queryWhoisDomain(ctx context.Context, domain, tld string) (queryOutcome, er
 	}
 
 	return queryOutcome{body: string(resultBytes), contentType: "application/json"}, nil
+}
+
+// unverifiedWhoisTTL decides how long a WHOIS reply that no parser has
+// vouched for (a TLD without a parser, or ?raw output) may be cached. A reply
+// that names the queried domain — a record, or a not-found message quoting
+// the name — keeps the regular TTL (0, meaning config.CacheExpiration). One
+// that doesn't is more likely a rate-limit notice, a maintenance banner or a
+// truncated answer than data about the domain: it is still returned, but
+// cached only as long as a negative result (config.NegativeCacheExpiration),
+// or not at all when negative caching is disabled, so a transient notice is
+// not served to every client asking about that name for a whole TTL.
+func unverifiedWhoisTTL(ctx context.Context, response, domain string) time.Duration {
+	if mentionsDomain(response, domain) {
+		return 0
+	}
+	first, _, _ := strings.Cut(strings.TrimSpace(response), "\n")
+	slog.DebugContext(ctx, "WHOIS reply does not mention the queried domain; caching it briefly",
+		"domain", domain, "first_line", fmt.Sprintf("%.120q", strings.TrimSpace(first)))
+	if config.NegativeCacheExpiration <= 0 {
+		return -1
+	}
+	// Never keep an unverified reply longer than a verified one would be.
+	return min(config.NegativeCacheExpiration, config.CacheExpiration)
+}
+
+// mentionsDomain reports whether a WHOIS reply contains the queried domain,
+// case-insensitively, in its ASCII (punycode) or Unicode form — registries
+// differ in which one they print for IDNs.
+func mentionsDomain(response, domain string) bool {
+	lower := strings.ToLower(response)
+	if strings.Contains(lower, strings.ToLower(domain)) {
+		return true
+	}
+	if u, err := idna.ToUnicode(domain); err == nil && u != domain {
+		return strings.Contains(lower, strings.ToLower(u))
+	}
+	return false
 }

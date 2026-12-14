@@ -62,3 +62,24 @@ func TestRegistrableDomainTLDNotASuffix(t *testing.T) {
 		t.Errorf("registrableDomain(%q, %q) = %q, want the input unchanged", "example.com", "org", got)
 	}
 }
+
+func TestMentionsDomain(t *testing.T) {
+	tests := []struct {
+		name, response, domain string
+		want                   bool
+	}{
+		{"exact", "Domain Name: example.zz\n", "example.zz", true},
+		{"upper case", "DOMAIN: EXAMPLE.ZZ\n", "example.zz", true},
+		{"not-found quoting the name", `No match for "EXAMPLE.ZZ".`, "example.zz", true},
+		{"IDN printed as punycode", "domain: xn--mller-kva.zz\n", "xn--mller-kva.zz", true},
+		{"IDN printed in Unicode", "Domain name:\nmüller.zz\n", "xn--mller-kva.zz", true},
+		{"rate-limit notice", "Query rate limit exceeded\n", "example.zz", false},
+		{"other domain only", "Domain Name: other.zz\n", "example.zz", false},
+		{"empty", "", "example.zz", false},
+	}
+	for _, tt := range tests {
+		if got := mentionsDomain(tt.response, tt.domain); got != tt.want {
+			t.Errorf("%s: mentionsDomain(%q, %q) = %v, want %v", tt.name, tt.response, tt.domain, got, tt.want)
+		}
+	}
+}
