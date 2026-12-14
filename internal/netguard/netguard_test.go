@@ -30,6 +30,13 @@ func TestBlocked(t *testing.T) {
 		"169.254.0.23":     true,  // Tencent Cloud metadata
 		"fd00:ec2::254":    true,  // AWS IPv6 metadata
 		"198.18.0.1":       false, // fake-IP DNS range of Clash/Surge
+		// NAT64 (64:ff9b::/96) is judged by the IPv4 address it reaches.
+		"64:ff9b::a00:1":     true,  // 10.0.0.1
+		"64:ff9b::7f00:1":    true,  // 127.0.0.1
+		"64:ff9b::a9fe:a9fe": true,  // 169.254.169.254
+		"64:ff9b::6464:64c8": true,  // 100.100.100.200
+		"64:ff9b::808:808":   false, // 8.8.8.8: NAT64 to the public internet keeps working
+		"64:ff9b::6440:1":    false, // 100.64.0.1
 	}
 	for s, want := range cases {
 		if got := blocked(netip.MustParseAddr(s)); got != want {

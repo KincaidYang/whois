@@ -25,6 +25,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   username is still unusable, and startup now logs a warning about it instead
   of ignoring it silently.
 
+### Security
+- The outbound address check now looks through NAT64 addresses. On a host
+  with NAT64, an upstream name resolving into `64:ff9b::/96` (for example
+  `64:ff9b::a00:1`) reaches the embedded IPv4 address (`10.0.0.1`), which
+  slipped past the check. Such an address is now judged by the IPv4 address
+  it translates to, so private, loopback and metadata targets are refused,
+  while NAT64 to public IPv4 registries keeps working on IPv6-only hosts.
+
 ## [1.6.1] - 2026-12-11
 
 ### Security
