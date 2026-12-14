@@ -50,12 +50,24 @@ var metadataAddrs = []netip.Addr{
 	netip.MustParseAddr("100.100.100.200"),
 }
 
+// nat64WellKnown is the NAT64 Well-Known Prefix (RFC 6052), which embeds the
+// IPv4 destination in its last 32 bits.
+var nat64WellKnown = netip.MustParsePrefix("64:ff9b::/96")
+
 // blocked reports whether a is an address no public registry is reachable
 // at. 100.64.0.0/10 and 198.18.0.0/15 are otherwise deliberately allowed:
 // fake-IP DNS modes of common proxy tools (Clash, Surge) resolve every name
 // into them, and blocking those would break such deployments outright.
 func blocked(a netip.Addr) bool {
 	a = a.Unmap()
+	if nat64WellKnown.Contains(a) {
+		// A NAT64 gateway translates 64:ff9b::a.b.c.d to the IPv4 address
+		// a.b.c.d (RFC 6052), so judge the address it actually reaches. The
+		// prefix as such stays allowed: IPv6-only hosts behind NAT64 reach
+		// every public IPv4 registry through it.
+		b := a.As16()
+		a = netip.AddrFrom4([4]byte(b[12:16]))
+	}
 	if slices.Contains(metadataAddrs, a) {
 		return true
 	}
