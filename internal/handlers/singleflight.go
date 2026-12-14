@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/KincaidYang/whois/internal/config"
 	"github.com/KincaidYang/whois/internal/metrics"
@@ -17,6 +18,19 @@ import (
 type queryOutcome struct {
 	body        string
 	contentType string
+	// ttl overrides config.CacheExpiration for this result when non-zero; a
+	// negative ttl means "do not cache". See cacheTTL.
+	ttl time.Duration
+}
+
+// cacheTTL is how long the outcome may be cached: its own ttl when set,
+// config.CacheExpiration otherwise. A result is only cached when this is
+// positive.
+func (o queryOutcome) cacheTTL() time.Duration {
+	if o.ttl != 0 {
+		return o.ttl
+	}
+	return config.CacheExpiration
 }
 
 // flight is one in-progress upstream query, shared by all concurrent requests
@@ -287,8 +301,9 @@ func (f *flight) commit(ctx context.Context, cacheKey string, outcome queryOutco
 	case superseded:
 	case err != nil:
 		utils.CacheNegativeResult(ctx, config.CacheManager, cacheKey, err, config.NegativeCacheExpiration)
+	case outcome.cacheTTL() <= 0:
 	default:
-		if err := utils.SetToCache(ctx, config.CacheManager, cacheKey, outcome.body, config.CacheExpiration); err != nil {
+		if err := utils.SetToCache(ctx, config.CacheManager, cacheKey, outcome.body, outcome.cacheTTL()); err != nil {
 			slog.WarnContext(ctx, "cache write error", "key", cacheKey, "err", err)
 		}
 	}

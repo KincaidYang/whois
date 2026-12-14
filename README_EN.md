@@ -283,7 +283,7 @@ Response:
 }
 ```
 
-Field names and vocabulary follow [RDAP (RFC 9083)](https://www.rfc-editor.org/rfc/rfc9083): `objectClassName` identifies the object type (`domain` / `ip network` / `autnum`), and dates are normalized to RFC 3339 UTC. IDN domains additionally include a `unicodeName` field. For ccTLDs without a parser, the response is `{"objectClassName": "domain", "unparsed": true, "rawText": "..."}`.
+Field names and vocabulary follow [RDAP (RFC 9083)](https://www.rfc-editor.org/rfc/rfc9083): `objectClassName` identifies the object type (`domain` / `ip network` / `autnum`), and dates are normalized to RFC 3339 UTC. IDN domains additionally include a `unicodeName` field. For ccTLDs without a parser, the response is `{"objectClassName": "domain", "unparsed": true, "rawText": "..."}`. Such a reply, and `?raw=1` output, is cached for the full `cache.expiration` only when it contains the queried domain name; otherwise (typically a rate-limit or maintenance notice) it is cached only for `cache.negativeExpiration`.
 
 #### Query Raw WHOIS Text for a Domain
 

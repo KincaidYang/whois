@@ -87,7 +87,7 @@ func serveFromCache(ctx context.Context, w http.ResponseWriter, key string, refr
 // config.CacheExpiration is the correct max-age, not an approximation.
 func writeUpstreamResult(w http.ResponseWriter, outcome queryOutcome, refresh bool) {
 	w.Header().Set("X-Cache", missLabel(refresh))
-	setCacheControl(w, config.CacheExpiration)
+	setCacheControl(w, outcome.cacheTTL())
 	w.Header().Set("Content-Type", outcome.contentType)
 	_, _ = fmt.Fprint(w, outcome.body)
 }

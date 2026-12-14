@@ -5,27 +5,33 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/KincaidYang/whois/internal/config"
 	"github.com/KincaidYang/whois/internal/serverlist"
 )
 
 // withMockWhoisServer starts a loopback WHOIS server answering every
 // connection with the given response, and maps the given TLDs to it in
-// serverlist.TLDToWhoisServer (restored on cleanup).
-func withMockWhoisServer(t *testing.T, response string, tlds ...string) {
+// serverlist.TLDToWhoisServer (restored on cleanup). It returns the number
+// of queries the server has received so far.
+func withMockWhoisServer(t *testing.T, response string, tlds ...string) *atomic.Int64 {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("failed to start mock WHOIS server: %v", err)
 	}
+	var queries atomic.Int64
 	go func() {
 		for {
 			conn, err := listener.Accept()
 			if err != nil {
 				return
 			}
+			queries.Add(1)
 			go func(c net.Conn) {
 				defer func() { _ = c.Close() }()
 				buf := make([]byte, 1024)
@@ -48,6 +54,7 @@ func withMockWhoisServer(t *testing.T, response string, tlds ...string) {
 		serverlist.TLDToWhoisServer = orig
 		_ = listener.Close()
 	})
+	return &queries
 }
 
 // TestWhoisDomainWithParser drives the WHOIS query path for a TLD that has a
@@ -169,5 +176,99 @@ func TestWhoisDomainNotFound(t *testing.T) {
 
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("expected 404, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+// maxAge returns the max-age of a response's Cache-Control header.
+func maxAge(t *testing.T, w *httptest.ResponseRecorder) int {
+	t.Helper()
+	cc := w.Header().Get("Cache-Control")
+	_, v, ok := strings.Cut(cc, "max-age=")
+	if !ok {
+		t.Fatalf("no max-age in Cache-Control %q", cc)
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		t.Fatalf("bad max-age in Cache-Control %q: %v", cc, err)
+	}
+	return n
+}
+
+// TestWhoisUnverifiedReplyCachedBriefly verifies that a WHOIS reply which
+// does not mention the queried domain — here a rate-limit notice from a TLD
+// without a parser — is still returned, but cached only for the negative
+// TTL instead of the full one, on both the JSON and the ?raw path.
+func TestWhoisUnverifiedReplyCachedBriefly(t *testing.T) {
+	queries := withMockWhoisServer(t, "Query rate limit exceeded. Try again later.\n", "zzwhoisonly")
+	short := int(config.NegativeCacheExpiration.Seconds())
+	if short <= 0 || short >= int(config.CacheExpiration.Seconds()) {
+		t.Fatalf("test needs 0 < negative TTL (%d) < cache TTL (%v)", short, config.CacheExpiration)
+	}
+
+	for _, path := range []string{"/domain/ratelimited.zzwhoisonly", "/domain/ratelimited.zzwhoisonly?raw=1"} {
+		w := httptest.NewRecorder()
+		newTestMux().ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: expected 200, got %d: %s", path, w.Code, w.Body.String())
+		}
+		if !strings.Contains(w.Body.String(), "Query rate limit exceeded") {
+			t.Errorf("%s: reply text missing: %s", path, w.Body.String())
+		}
+		if got := maxAge(t, w); got != short {
+			t.Errorf("%s: max-age = %d, want the negative TTL %d", path, got, short)
+		}
+
+		w = httptest.NewRecorder()
+		newTestMux().ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if got := w.Header().Get("X-Cache"); got != "HIT" {
+			t.Errorf("%s: second request X-Cache = %q, want HIT (briefly cached)", path, got)
+		}
+		if got := maxAge(t, w); got > short {
+			t.Errorf("%s: cached max-age = %d, want at most %d", path, got, short)
+		}
+	}
+	if got := queries.Load(); got != 2 {
+		t.Errorf("upstream queries = %d, want 2 (one per path, then cache hits)", got)
+	}
+}
+
+// TestWhoisUnverifiedReplyNotCachedWithoutNegativeCaching verifies that with
+// negative caching disabled, an unverified reply is not cached at all.
+func TestWhoisUnverifiedReplyNotCachedWithoutNegativeCaching(t *testing.T) {
+	queries := withMockWhoisServer(t, "Service temporarily unavailable\n", "zzwhoisonly")
+	orig := config.NegativeCacheExpiration
+	config.NegativeCacheExpiration = -1
+	t.Cleanup(func() { config.NegativeCacheExpiration = orig })
+
+	for i := range 2 {
+		w := httptest.NewRecorder()
+		newTestMux().ServeHTTP(w, httptest.NewRequest("GET", "/domain/nocache.zzwhoisonly", nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("request %d: expected 200, got %d: %s", i, w.Code, w.Body.String())
+		}
+		if got := w.Header().Get("X-Cache"); got != "MISS" {
+			t.Errorf("request %d: X-Cache = %q, want MISS", i, got)
+		}
+		if got := maxAge(t, w); got != 0 {
+			t.Errorf("request %d: max-age = %d, want 0", i, got)
+		}
+	}
+	if got := queries.Load(); got != 2 {
+		t.Errorf("upstream queries = %d, want 2 (nothing cached)", got)
+	}
+}
+
+// TestWhoisVerifiedReplyFullTTL verifies that an unparsed reply naming the
+// queried domain keeps the regular cache TTL.
+func TestWhoisVerifiedReplyFullTTL(t *testing.T) {
+	withMockWhoisServer(t, "Domain Name: VERIFIED.ZZWHOISONLY\nRegistrar: Example\n", "zzwhoisonly")
+
+	w := httptest.NewRecorder()
+	newTestMux().ServeHTTP(w, httptest.NewRequest("GET", "/domain/verified.zzwhoisonly", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if got, want := maxAge(t, w), int(config.CacheExpiration.Seconds()); got != want {
+		t.Errorf("max-age = %d, want the full TTL %d", got, want)
 	}
 }
