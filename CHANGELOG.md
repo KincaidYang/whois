@@ -30,7 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   was served to every client asking about that name for an hour. Such a reply
   now keeps the full TTL only when it contains the queried domain (in ASCII
   or Unicode form); otherwise it is still returned but cached only for
-  `cache.negativeExpiration` (60 s by default), or not at all when negative
+  `cache.negativeExpiration` (60 s by default, and never longer than
+  `cache.expiration`), or not at all when negative
   caching is disabled. This affects the 141 TLDs that are served over WHOIS
   without a parser, among them `.ch`, `.at`, `.be`, `.dk`, `.es`, `.it` and
   `.ie`.
