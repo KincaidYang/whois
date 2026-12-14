@@ -13,6 +13,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- An integer `WHOIS_*` environment variable that doesn't parse (for example
+  `WHOIS_PORT=80a`) used to be dropped without a word, leaving the config
+  file's value in effect with nothing in the logs to explain it. It now keeps
+  the current value with a warning naming the variable, as boolean variables
+  already did. Surrounding whitespace is accepted.
+- `proxy.username` set without `proxy.password` used to send no proxy
+  credentials at all. The username is now sent on its own (some proxies take
+  a token as the username with an empty password). A password without a
+  username is still unusable, and startup now logs a warning about it instead
+  of ignoring it silently.
+
 ## [1.6.1] - 2026-12-11
 
 ### Security

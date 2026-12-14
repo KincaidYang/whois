@@ -43,9 +43,7 @@ func initProxy() {
 		// the error branch here is purely defensive.
 		proxyURL, err := url.Parse(config.ProxyServer)
 		if err == nil {
-			if config.ProxyUsername != "" && config.ProxyPassword != "" {
-				proxyURL.User = url.UserPassword(config.ProxyUsername, config.ProxyPassword)
-			}
+			proxyURL.User = proxyUserinfo(proxyURL.User, config.ProxyUsername, config.ProxyPassword)
 			// The dialer is not guarded here: it connects to the proxy, which
 			// may well sit on a private network, and the proxy resolves the
 			// target itself. Redirects still get the scheme and literal-IP
@@ -66,6 +64,23 @@ func initProxy() {
 	proxySuffixSet = make(map[string]struct{}, len(config.ProxySuffixes))
 	for _, s := range config.ProxySuffixes {
 		proxySuffixSet[s] = struct{}{}
+	}
+}
+
+// proxyUserinfo returns the credentials to put on the proxy URL. A configured
+// username wins over any userinfo embedded in proxy.server; it is sent with
+// the password, or on its own when no password is set — some proxies take a
+// token as the username with an empty password. Without a username the
+// URL's own userinfo (possibly none) is kept; a password alone has no
+// username to go with and is ignored (config.Load warns about it).
+func proxyUserinfo(embedded *url.Userinfo, username, password string) *url.Userinfo {
+	switch {
+	case username == "":
+		return embedded
+	case password == "":
+		return url.User(username)
+	default:
+		return url.UserPassword(username, password)
 	}
 }
 

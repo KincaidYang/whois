@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -268,6 +269,33 @@ func TestRetryAfter(t *testing.T) {
 	for _, tt := range tests {
 		if got := retryAfter(tt.value, now); got != tt.want {
 			t.Errorf("retryAfter(%q) = %s, want %s", tt.value, got, tt.want)
+		}
+	}
+}
+
+func TestProxyUserinfo(t *testing.T) {
+	embedded := url.UserPassword("urluser", "urlpass")
+	tests := []struct {
+		name               string
+		embedded           *url.Userinfo
+		username, password string
+		want               string // Userinfo.String(), "" for nil
+	}{
+		{"nothing configured", nil, "", "", ""},
+		{"URL userinfo kept without settings", embedded, "", "", "urluser:urlpass"},
+		{"username and password", nil, "u", "p", "u:p"},
+		{"username only (token-style proxy auth)", nil, "token", "", "token"},
+		{"settings override URL userinfo", embedded, "u", "p", "u:p"},
+		{"password alone is ignored", nil, "", "p", ""},
+	}
+	for _, tt := range tests {
+		got := proxyUserinfo(tt.embedded, tt.username, tt.password)
+		gotStr := ""
+		if got != nil {
+			gotStr = got.String()
+		}
+		if gotStr != tt.want {
+			t.Errorf("%s: got %q, want %q", tt.name, gotStr, tt.want)
 		}
 	}
 }
