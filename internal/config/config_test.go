@@ -1,6 +1,8 @@
 package config
 
 import (
+	"bytes"
+	"log/slog"
 	"strconv"
 	"strings"
 	"testing"
@@ -492,5 +494,75 @@ func TestEnvOverrideMetricsAddr(t *testing.T) {
 	}
 	if cfg.Server.MetricsAddr != "10.0.0.5:9100" {
 		t.Errorf("empty WHOIS_METRICS_ADDR must keep the file value, got %q", cfg.Server.MetricsAddr)
+	}
+}
+
+// captureLogs routes slog output to a buffer for the rest of the test.
+func captureLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	orig := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(orig) })
+	return &buf
+}
+
+// An integer env var that doesn't parse keeps the current value and says so,
+// instead of being dropped silently; a valid one (whitespace allowed) applies.
+func TestEnvOverrideIntegers(t *testing.T) {
+	logs := captureLogs(t)
+	t.Setenv("WHOIS_PORT", "80a")
+	t.Setenv("WHOIS_RATE_LIMIT", " 25 ")
+	t.Setenv("WHOIS_MEMORY_MAX_BYTES", "lots")
+	t.Setenv("WHOIS_NEGATIVE_CACHE_EXPIRATION", "-1")
+
+	var cfg Config
+	cfg.Server.Port = 8043
+	cfg.Server.RateLimit = 100
+	cfg.Cache.MemoryMaxBytes = 1 << 20
+	cfg.Cache.NegativeExpiration = 60
+	if err := overrideConfigWithEnv(&cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	if cfg.Server.Port != 8043 {
+		t.Errorf("invalid WHOIS_PORT must keep the current port, got %d", cfg.Server.Port)
+	}
+	if cfg.Server.RateLimit != 25 {
+		t.Errorf("WHOIS_RATE_LIMIT: got %d, want 25", cfg.Server.RateLimit)
+	}
+	if cfg.Cache.MemoryMaxBytes != 1<<20 {
+		t.Errorf("invalid WHOIS_MEMORY_MAX_BYTES must keep the current value, got %d", cfg.Cache.MemoryMaxBytes)
+	}
+	if cfg.Cache.NegativeExpiration != -1 {
+		t.Errorf("WHOIS_NEGATIVE_CACHE_EXPIRATION: got %d, want -1", cfg.Cache.NegativeExpiration)
+	}
+	out := logs.String()
+	for _, env := range []string{"WHOIS_PORT", "WHOIS_MEMORY_MAX_BYTES"} {
+		if !strings.Contains(out, "env="+env) {
+			t.Errorf("expected a warning naming %s, logs:\n%s", env, out)
+		}
+	}
+	if strings.Contains(out, "env=WHOIS_RATE_LIMIT") {
+		t.Errorf("a valid value must not be warned about, logs:\n%s", out)
+	}
+}
+
+// A proxy password without a username can't be used; validation says so
+// rather than dropping it silently.
+func TestValidateWarnsProxyPasswordWithoutUsername(t *testing.T) {
+	logs := captureLogs(t)
+	var cfg Config
+	applyDefaults(&cfg)
+	cfg.Proxy.Server = "http://proxy.example:3128"
+	cfg.Proxy.Password = "secret"
+	if err := validateConfig(&cfg); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(logs.String(), "proxy.password is set without proxy.username") {
+		t.Errorf("expected a warning, logs:\n%s", logs.String())
+	}
+	if strings.Contains(logs.String(), "secret") {
+		t.Error("the warning must not log the password")
 	}
 }

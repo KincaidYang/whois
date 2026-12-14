@@ -476,6 +476,9 @@ func validateConfig(config *Config) error {
 		if err := validateProxyURL(config.Proxy.Server); err != nil {
 			return fmt.Errorf("proxy.server: %w", err)
 		}
+		if config.Proxy.Password != "" && config.Proxy.Username == "" {
+			slog.Warn("proxy.password is set without proxy.username; it is ignored and the proxy is used without credentials from these settings")
+		}
 	}
 	if config.Cache.RequireRedis && config.Redis.Addr == "" {
 		return fmt.Errorf("cache.requireRedis is true but redis.addr is empty (Redis disabled); set redis.addr or turn requireRedis off")
@@ -698,6 +701,32 @@ func parseBoolEnv(name, val string, current bool) bool {
 	}
 }
 
+// parseIntEnv interprets an integer environment variable (surrounding
+// whitespace ignored). A value that doesn't parse keeps the current setting
+// and is logged, like parseBoolEnv, instead of being dropped without a word:
+// a typo such as WHOIS_PORT=80a used to leave the service on the config
+// file's port with nothing in the logs to explain why.
+func parseIntEnv(name, val string, current int) int {
+	n, err := strconv.Atoi(strings.TrimSpace(val))
+	if err != nil {
+		slog.Warn("ignoring non-integer env var; keeping current value",
+			"env", name, "value", val, "current", current)
+		return current
+	}
+	return n
+}
+
+// parseInt64Env is parseIntEnv for int64 settings.
+func parseInt64Env(name, val string, current int64) int64 {
+	n, err := strconv.ParseInt(strings.TrimSpace(val), 10, 64)
+	if err != nil {
+		slog.Warn("ignoring non-integer env var; keeping current value",
+			"env", name, "value", val, "current", current)
+		return current
+	}
+	return n
+}
+
 // overrideConfigWithEnv applies WHOIS_* environment overrides to config. It
 // fails only for a value that cannot be applied safely: WHOIS_AUTH_KEYS set
 // to something that yields no key at all (whitespace, stray commas) would
@@ -715,9 +744,7 @@ func overrideConfigWithEnv(config *Config) error {
 		config.Redis.Password = redisPassword
 	}
 	if redisDB := os.Getenv("WHOIS_REDIS_DB"); redisDB != "" {
-		if dbInt, err := strconv.Atoi(redisDB); err == nil {
-			config.Redis.DB = dbInt
-		}
+		config.Redis.DB = parseIntEnv("WHOIS_REDIS_DB", redisDB, config.Redis.DB)
 	}
 	if redisTLS := os.Getenv("WHOIS_REDIS_TLS"); redisTLS != "" {
 		config.Redis.TLS = parseBoolEnv("WHOIS_REDIS_TLS", redisTLS, config.Redis.TLS)
@@ -728,49 +755,33 @@ func overrideConfigWithEnv(config *Config) error {
 
 	// Override cache configuration
 	if cacheExpiration := os.Getenv("WHOIS_CACHE_EXPIRATION"); cacheExpiration != "" {
-		if cacheInt, err := strconv.Atoi(cacheExpiration); err == nil {
-			config.Cache.Expiration = cacheInt
-		}
+		config.Cache.Expiration = parseIntEnv("WHOIS_CACHE_EXPIRATION", cacheExpiration, config.Cache.Expiration)
 	}
 	if requireRedis := os.Getenv("WHOIS_REQUIRE_REDIS"); requireRedis != "" {
 		config.Cache.RequireRedis = parseBoolEnv("WHOIS_REQUIRE_REDIS", requireRedis, config.Cache.RequireRedis)
 	}
 	if memoryMaxSize := os.Getenv("WHOIS_MEMORY_MAX_SIZE"); memoryMaxSize != "" {
-		if maxSize, err := strconv.Atoi(memoryMaxSize); err == nil {
-			config.Cache.MemoryMaxSize = maxSize
-		}
+		config.Cache.MemoryMaxSize = parseIntEnv("WHOIS_MEMORY_MAX_SIZE", memoryMaxSize, config.Cache.MemoryMaxSize)
 	}
 	if memoryMaxBytes := os.Getenv("WHOIS_MEMORY_MAX_BYTES"); memoryMaxBytes != "" {
-		if maxBytes, err := strconv.ParseInt(memoryMaxBytes, 10, 64); err == nil {
-			config.Cache.MemoryMaxBytes = maxBytes
-		}
+		config.Cache.MemoryMaxBytes = parseInt64Env("WHOIS_MEMORY_MAX_BYTES", memoryMaxBytes, config.Cache.MemoryMaxBytes)
 	}
 	if memoryCleanInterval := os.Getenv("WHOIS_MEMORY_CLEAN_INTERVAL"); memoryCleanInterval != "" {
-		if interval, err := strconv.Atoi(memoryCleanInterval); err == nil {
-			config.Cache.MemoryCleanInterval = interval
-		}
+		config.Cache.MemoryCleanInterval = parseIntEnv("WHOIS_MEMORY_CLEAN_INTERVAL", memoryCleanInterval, config.Cache.MemoryCleanInterval)
 	}
 	if negativeCacheExpiration := os.Getenv("WHOIS_NEGATIVE_CACHE_EXPIRATION"); negativeCacheExpiration != "" {
-		if exp, err := strconv.Atoi(negativeCacheExpiration); err == nil {
-			config.Cache.NegativeExpiration = exp
-		}
+		config.Cache.NegativeExpiration = parseIntEnv("WHOIS_NEGATIVE_CACHE_EXPIRATION", negativeCacheExpiration, config.Cache.NegativeExpiration)
 	}
 
 	// Override server configuration
 	if port := os.Getenv("WHOIS_PORT"); port != "" {
-		if portInt, err := strconv.Atoi(port); err == nil {
-			config.Server.Port = portInt
-		}
+		config.Server.Port = parseIntEnv("WHOIS_PORT", port, config.Server.Port)
 	}
 	if rateLimit := os.Getenv("WHOIS_RATE_LIMIT"); rateLimit != "" {
-		if rateInt, err := strconv.Atoi(rateLimit); err == nil {
-			config.Server.RateLimit = rateInt
-		}
+		config.Server.RateLimit = parseIntEnv("WHOIS_RATE_LIMIT", rateLimit, config.Server.RateLimit)
 	}
 	if upstreamLimit := os.Getenv("WHOIS_UPSTREAM_LIMIT"); upstreamLimit != "" {
-		if limit, err := strconv.Atoi(upstreamLimit); err == nil {
-			config.Server.UpstreamLimit = limit
-		}
+		config.Server.UpstreamLimit = parseIntEnv("WHOIS_UPSTREAM_LIMIT", upstreamLimit, config.Server.UpstreamLimit)
 	}
 	if metricsAddr := strings.TrimSpace(os.Getenv("WHOIS_METRICS_ADDR")); metricsAddr != "" {
 		config.Server.MetricsAddr = metricsAddr
@@ -778,9 +789,7 @@ func overrideConfigWithEnv(config *Config) error {
 
 	// Override bootstrap configuration
 	if bootstrapInterval := os.Getenv("WHOIS_BOOTSTRAP_INTERVAL"); bootstrapInterval != "" {
-		if intervalInt, err := strconv.Atoi(bootstrapInterval); err == nil {
-			config.Bootstrap.Interval = intervalInt
-		}
+		config.Bootstrap.Interval = parseIntEnv("WHOIS_BOOTSTRAP_INTERVAL", bootstrapInterval, config.Bootstrap.Interval)
 	}
 
 	// Override proxy configuration
