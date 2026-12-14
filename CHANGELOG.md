@@ -54,6 +54,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it translates to, so private, loopback and metadata targets are refused,
   while NAT64 to public IPv4 registries keeps working on IPv6-only hosts.
 
+- An MCP client on protocol revision 2026-07-28 that disconnected during a
+  tool call left the call running, holding one of the `server.rateLimit`
+  concurrency slots until the upstream answered or `RequestTimeout` (15 s)
+  passed. The call is now canceled as soon as the client goes away, freeing
+  the slot at once. The upstream query still completes in the background and
+  fills the cache. Clients on older protocol revisions are unaffected.
+
 ## [1.6.1] - 2026-12-11
 
 ### Security
