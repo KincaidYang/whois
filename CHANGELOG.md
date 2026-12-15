@@ -13,6 +13,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `whois_upstream_errors_total{protocol, tld, reason}` counts failed upstream
+  queries, so a failing registry can be told apart from a problem in this
+  instance. `reason` is `rate_limited`, `denied`, `timeout`, `connect` or
+  `bad_response`; see `docs/metrics.md`.
+
+### Changed
+- A failed upstream query is now logged once as `upstream query failed`, with
+  the registry's host, protocol, TLD and reason. Before, no failure log had the
+  host in a field of its own. This replaces the `upstream registry rate limit`
+  message, which was logged once per waiting request and did not name the
+  registry.
+
 ## [1.6.2] - 2026-12-15
 
 ### Changed

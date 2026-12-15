@@ -44,18 +44,23 @@ func withMockWhoisServer(t *testing.T, response string, tlds ...string) *atomic.
 		}
 	}()
 
+	t.Cleanup(func() { _ = listener.Close() })
+	withWhoisServer(t, listener.Addr().String(), tlds...)
+	return &queries
+}
+
+// withWhoisServer points the given TLDs at addr in serverlist.TLDToWhoisServer
+// (restored on cleanup).
+func withWhoisServer(t *testing.T, addr string, tlds ...string) {
+	t.Helper()
 	orig := serverlist.TLDToWhoisServer
 	replaced := make(map[string]string, len(orig)+len(tlds))
 	maps.Copy(replaced, orig)
 	for _, tld := range tlds {
-		replaced[tld] = listener.Addr().String()
+		replaced[tld] = addr
 	}
 	serverlist.TLDToWhoisServer = replaced
-	t.Cleanup(func() {
-		serverlist.TLDToWhoisServer = orig
-		_ = listener.Close()
-	})
-	return &queries
+	t.Cleanup(func() { serverlist.TLDToWhoisServer = orig })
 }
 
 // TestWhoisDomainWithParser drives the WHOIS query path for a TLD that has a

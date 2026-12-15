@@ -94,6 +94,31 @@ with batch traffic the two are no longer per-request comparable.
 > registry is the thing you want to find), but if cardinality matters in your
 > setup, drop or aggregate the label in the scrape config.
 
+### `whois_upstream_errors_total{protocol, tld, reason}`
+
+Counter of upstream queries that failed, with the same `protocol` and `tld`
+values as `whois_upstream_duration_seconds`. It tells a failing registry apart
+from a problem in this instance. `reason` is:
+
+| `reason` | Meaning |
+|---|---|
+| `rate_limited` | The registry answered HTTP 429 |
+| `denied` | The registry answered HTTP 403, usually a reserved or restricted name |
+| `timeout` | No complete answer in time (10 s per query) |
+| `connect` | DNS, TCP, TLS or proxy failure, a refused address or redirect, or a connection that broke off |
+| `bad_response` | An answer that could not be used: another HTTP status (a registry's own 5xx included), or data that could not be read |
+
+Each query counts once, however many requests were waiting for it. Not-found
+answers are not failures, and cached results are not queries. A series appears
+only after the first failure of its kind.
+
+WHOIS has no status codes, so a rate-limit notice sent as text is counted as
+`bad_response` for a TLD with a parser, and not at all for a TLD without one
+or for `?raw=1`, where the text is passed through as is.
+
+Every failure counted here is also logged as `upstream query failed` with the
+registry's host in `server` (at debug level for `denied`, warning otherwise).
+
 ### `whois_upstream_queries_in_flight`
 
 Gauge of upstream queries running right now, each holding one
@@ -169,6 +194,13 @@ this gauge is the only thing that will tell you the data has stopped moving.
 # (whois_upstream_queries_in_flight tells the two apart).
 - alert: WhoisConcurrencyRejections
   expr: sum(rate(whois_http_requests_total{status_code="429"}[5m])) > 1
+  for: 15m
+
+# Most queries to one registry are failing. Denials are its policy, not a fault.
+- alert: WhoisUpstreamFailing
+  expr: |
+    sum by (protocol, tld) (rate(whois_upstream_errors_total{reason!="denied"}[15m]))
+      / sum by (protocol, tld) (rate(whois_upstream_duration_seconds_count[15m])) > 0.5
   for: 15m
 
 # One registry has become slow. Excludes the pseudo-TLDs so an RIR's latency

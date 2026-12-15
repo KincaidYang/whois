@@ -212,7 +212,10 @@ func HandleDomain(ctx context.Context, w http.ResponseWriter, resource string, c
 }
 
 // queryRDAPDomain queries RDAP for a domain and parses the response.
-func queryRDAPDomain(ctx context.Context, domain, tld string) (queryOutcome, error) {
+func queryRDAPDomain(ctx context.Context, domain, tld string) (_ queryOutcome, err error) {
+	server, _ := serverlist.LookupRdapServer(tld)
+	defer func() { recordUpstreamError(ctx, "rdap", tld, server, err) }()
+
 	queryResult, err := rdap.RDAPQuery(ctx, domain, tld)
 	if err != nil {
 		return queryOutcome{}, err
@@ -234,7 +237,9 @@ func queryRDAPDomain(ctx context.Context, domain, tld string) (queryOutcome, err
 
 // queryWhoisRaw queries WHOIS for a domain and returns the unparsed response
 // as text/plain.
-func queryWhoisRaw(ctx context.Context, domain, tld string) (queryOutcome, error) {
+func queryWhoisRaw(ctx context.Context, domain, tld string) (_ queryOutcome, err error) {
+	defer func() { recordUpstreamError(ctx, "whois", tld, serverlist.TLDToWhoisServer[tld], err) }()
+
 	queryResult, err := whois.Whois(ctx, domain, tld)
 	if err != nil {
 		return queryOutcome{}, err
@@ -249,7 +254,9 @@ func queryWhoisRaw(ctx context.Context, domain, tld string) (queryOutcome, error
 
 // queryWhoisDomain queries WHOIS for a domain, parsing the response when a
 // parser exists for the TLD (raw text otherwise).
-func queryWhoisDomain(ctx context.Context, domain, tld string) (queryOutcome, error) {
+func queryWhoisDomain(ctx context.Context, domain, tld string) (_ queryOutcome, err error) {
+	defer func() { recordUpstreamError(ctx, "whois", tld, serverlist.TLDToWhoisServer[tld], err) }()
+
 	queryResult, err := whois.Whois(ctx, domain, tld)
 	if err != nil {
 		return queryOutcome{}, err
