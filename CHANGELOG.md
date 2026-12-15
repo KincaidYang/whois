@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.2] - 2026-12-15
+
 ### Changed
 - Direct RDAP queries and the IANA bootstrap fetch now offer HTTP/2 alongside
   HTTP/1.1 and use whichever the server picks. They were limited to HTTP/1.1
@@ -778,6 +780,7 @@ See the [release notes](https://github.com/KincaidYang/whois/releases/tag/v0.6.0
 See the [GitHub releases page](https://github.com/KincaidYang/whois/releases)
 for 0.5.x and earlier.
 
+[1.6.2]: https://github.com/KincaidYang/whois/compare/v1.6.1...v1.6.2
 [1.6.1]: https://github.com/KincaidYang/whois/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/KincaidYang/whois/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/KincaidYang/whois/compare/v1.4.1...v1.5.0
