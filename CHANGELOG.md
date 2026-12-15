@@ -22,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Digital, PIR, CentralNic, GMO, Google, RIPE, APNIC among them) now serve
   concurrent queries over one connection; the others (Verisign, Nominet,
   DENIC, ARIN) keep using HTTP/1.1. The address check applies as before.
+- Dependencies upgraded: `golang.org/x/net` 0.65.0 and
+  `modelcontextprotocol/go-sdk` 1.9.1. The latter only fixes how integer tool
+  arguments are decoded; the MCP tools here take none, so clients see no
+  change.
 
 ### Fixed
 - An integer `WHOIS_*` environment variable that doesn't parse (for example
