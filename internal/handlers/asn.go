@@ -47,7 +47,9 @@ func HandleASN(ctx context.Context, w http.ResponseWriter, resource string, cach
 	}
 
 	// Query and parse the RDAP information, deduplicating concurrent misses
-	outcome, err := dedupedQuery(ctx, key, refresh, func(qctx context.Context) (queryOutcome, error) {
+	outcome, err := dedupedQuery(ctx, key, refresh, func(qctx context.Context) (_ queryOutcome, err error) {
+		defer func() { recordUpstreamError(qctx, "rdap", "_asn", serverURL, err) }()
+
 		queryResult, err := rdap.RDAPQueryASN(qctx, asn, serverURL)
 		if err != nil {
 			return queryOutcome{}, err

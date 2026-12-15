@@ -40,7 +40,9 @@ func HandleIP(ctx context.Context, w http.ResponseWriter, resource string, cache
 	}
 
 	// Query and parse the RDAP information, deduplicating concurrent misses
-	outcome, err := dedupedQuery(ctx, key, refresh, func(qctx context.Context) (queryOutcome, error) {
+	outcome, err := dedupedQuery(ctx, key, refresh, func(qctx context.Context) (_ queryOutcome, err error) {
+		defer func() { recordUpstreamError(qctx, "rdap", "_ip", serverURL, err) }()
+
 		queryResult, err := rdap.RDAPQueryIP(qctx, resource, serverURL)
 		if err != nil {
 			return queryOutcome{}, err

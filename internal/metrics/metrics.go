@@ -66,6 +66,17 @@ var (
 		[]string{"protocol", "tld"},
 	)
 
+	// UpstreamErrorsTotal counts failed upstream queries by protocol, TLD (the
+	// same values as UpstreamDuration) and reason: rate_limited, denied,
+	// timeout, connect or bad_response. A not-found answer is not a failure.
+	UpstreamErrorsTotal = promauto.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "whois_upstream_errors_total",
+			Help: "Failed upstream RDAP/WHOIS queries by protocol, TLD and reason.",
+		},
+		[]string{"protocol", "tld", "reason"},
+	)
+
 	// UpstreamInFlight is the number of upstream WHOIS/RDAP queries currently
 	// holding a server.upstreamLimit permit. Queries waiting for a permit are
 	// not counted.

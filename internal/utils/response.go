@@ -120,8 +120,8 @@ func HandleQueryError(ctx context.Context, w http.ResponseWriter, err error) {
 	case errors.Is(err, ErrUpstreamRateLimited):
 		// The registry is throttling this instance. Pass its Retry-After on,
 		// so clients back off for as long as the registry asked instead of
-		// retrying into the same limit.
-		slog.WarnContext(ctx, "upstream registry rate limit", "err", err)
+		// retrying into the same limit. The query itself already logged the
+		// failure, once, with the registry's host.
 		var limited *UpstreamRateLimitedError
 		if errors.As(err, &limited) && limited.RetryAfter > 0 {
 			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(limited.RetryAfter.Seconds()))))
