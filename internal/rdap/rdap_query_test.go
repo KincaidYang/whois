@@ -299,3 +299,21 @@ func TestProxyUserinfo(t *testing.T) {
 		}
 	}
 }
+
+func TestDoRDAPRequestDeadlineIsNotNotFound(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	}))
+	defer srv.Close()
+	defer close(release)
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	_, err := doRDAPRequest(ctx, config.HttpClient, srv.URL)
+	if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, utils.ErrResourceNotFound) {
+		t.Fatalf("expected deadline exceeded, not not-found; got %v", err)
+	}
+}
