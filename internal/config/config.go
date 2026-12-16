@@ -22,8 +22,8 @@ import (
 	"github.com/KincaidYang/whois/internal/netguard"
 	"github.com/KincaidYang/whois/internal/utils"
 	"github.com/redis/go-redis/v9"
-	"golang.org/x/time/rate"
 	"go.yaml.in/yaml/v4"
+	"golang.org/x/time/rate"
 )
 
 // discardLogger is a logger that discards all log messages
