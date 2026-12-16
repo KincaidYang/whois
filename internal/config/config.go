@@ -23,7 +23,7 @@ import (
 	"github.com/KincaidYang/whois/internal/utils"
 	"github.com/redis/go-redis/v9"
 	"golang.org/x/time/rate"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // discardLogger is a logger that discards all log messages

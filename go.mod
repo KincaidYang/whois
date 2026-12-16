@@ -6,9 +6,9 @@ require (
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/prometheus/client_golang v1.25.0
 	github.com/redis/go-redis/v9 v9.24.1
+	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/net v0.65.0
 	golang.org/x/time v0.16.0
-	gopkg.in/yaml.v3 v3.0.1
 )
 
 require (
