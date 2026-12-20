@@ -62,3 +62,33 @@ func TestWithoutAnonymousSecurity(t *testing.T) {
 		t.Error("patching a spec without an anonymous alternative should error")
 	}
 }
+
+// TestOpenAPIProbesStayAnonymous verifies that, in the document served when
+// authentication is enforced, /health and /ready still declare that they need
+// no credential (withAuth lets them through), and no other operation does.
+func TestOpenAPIProbesStayAnonymous(t *testing.T) {
+	patched, err := withoutAnonymousSecurity(openAPISpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Paths map[string]map[string]struct {
+			Security *[]map[string][]string `json:"security"`
+		} `json:"paths"`
+	}
+	if err := json.Unmarshal(patched, &doc); err != nil {
+		t.Fatal(err)
+	}
+	anonymous := map[string]bool{}
+	for path, ops := range doc.Paths {
+		for method, op := range ops {
+			if op.Security != nil && len(*op.Security) == 0 {
+				anonymous[method+" "+path] = true
+			}
+		}
+	}
+	want := map[string]bool{"get /health": true, "get /ready": true}
+	if len(anonymous) != len(want) || !anonymous["get /health"] || !anonymous["get /ready"] {
+		t.Errorf("operations declared anonymous = %v, want %v", anonymous, want)
+	}
+}

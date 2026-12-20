@@ -91,7 +91,7 @@ batch:
   maxItems: 10                 # 单批最多查询条数
 
 mcp:
-  localhostProtection: false   # /mcp 端点的 DNS rebinding 保护：开启后只接受 Host 为 localhost 的请求。反向代理部署保持 false；本机直连部署建议设为 true
+  localhostProtection: false   # /mcp 端点的 DNS rebinding 保护：开启后，经本机回环地址进来、Host 却不是 localhost 的请求会被拒绝。它不限制谁能从网络访问 /mcp（详见 docs/mcp.md）。同机反向代理部署保持 false；本机直连部署建议设为 true
 ```
 
 ### 环境变量
