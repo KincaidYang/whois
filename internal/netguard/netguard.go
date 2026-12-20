@@ -41,24 +41,19 @@ func SetAllowPrivateForTesting(allow bool) {
 	allowPrivate.Store(allow)
 }
 
-// metadataAddrs are cloud instance metadata endpoints outside the ranges
-// notGlobal refuses. Alibaba Cloud ECS serves metadata (including instance
-// credentials) at 100.100.100.200, inside the CGNAT range left open below.
-// The other major clouds use link-local (169.254.169.254, Tencent's
-// 169.254.0.23) or ULA (AWS fd00:ec2::254) addresses, already covered.
-var metadataAddrs = []netip.Addr{
-	netip.MustParseAddr("100.100.100.200"),
-}
-
 // notGlobal lists the blocks IANA's special-purpose address registries
 // (iana-ipv4-special-registry and iana-ipv6-special-registry, as published
 // on 2026-12-20) mark as not globally reachable: no public registry can be
-// at any of them. Multicast is refused separately; the IPv4-mapped block
+// at any of them. That covers the cloud metadata endpoints too: the usual
+// 169.254.169.254 and Tencent's 169.254.0.23 are link-local, AWS's
+// fd00:ec2::254 is unique local, and Alibaba's 100.100.100.200 is in the
+// shared address space. Multicast is refused separately; the IPv4-mapped block
 // (::ffff:0:0/96) is judged as the IPv4 address it maps, and the blocks that
 // embed an IPv4 address by the address they reach (see embeddedIPv4).
 var notGlobal = []netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"),       // "this network"
 	netip.MustParsePrefix("10.0.0.0/8"),      // private use
+	netip.MustParsePrefix("100.64.0.0/10"),   // shared address space: CGNAT, Tailscale, Alibaba Cloud services
 	netip.MustParsePrefix("127.0.0.0/8"),     // loopback
 	netip.MustParsePrefix("169.254.0.0/16"),  // link local
 	netip.MustParsePrefix("172.16.0.0/12"),   // private use
@@ -96,11 +91,11 @@ var globalInside = []netip.Prefix{
 }
 
 // fakeIPRanges are not globally reachable either, but are deliberately
-// allowed: the fake-IP DNS modes of common proxy tools (Clash, Surge) resolve
-// every name into 100.64.0.0/10 (shared address space) or 198.18.0.0/15
-// (benchmarking), and refusing them would break such deployments outright.
+// allowed: the fake-IP DNS modes of common proxy tools resolve every name
+// into 198.18.0.0/15 (benchmarking) by default (Clash and mihomo
+// 198.18.0.1/16, Surge, sing-box, Xray's FakeDNS), and refusing it would
+// break such deployments outright.
 var fakeIPRanges = []netip.Prefix{
-	netip.MustParsePrefix("100.64.0.0/10"),
 	netip.MustParsePrefix("198.18.0.0/15"),
 }
 
@@ -137,11 +132,11 @@ func embeddedIPv4(a netip.Addr) (netip.Addr, bool) {
 }
 
 // blocked reports whether a is an address no public registry is reachable
-// at: one IANA lists as not globally reachable (except the fake-IP ranges),
-// multicast, or a cloud metadata endpoint. Addresses that embed an IPv4
-// address (IPv4-mapped, the NAT64 Well-Known Prefix, 6to4) are judged by the IPv4 address they
-// reach, so the prefixes as such stay usable: IPv6-only hosts behind NAT64
-// reach every public IPv4 registry through them.
+// at: one IANA lists as not globally reachable (except the fake-IP range), or
+// multicast. Addresses that embed an IPv4 address (IPv4-mapped, the NAT64
+// Well-Known Prefix, 6to4) are judged by the IPv4 address they reach, so the
+// prefixes as such stay usable: IPv6-only hosts behind NAT64 reach every
+// public IPv4 registry through them.
 func blocked(a netip.Addr) bool {
 	// Prefix.Contains never matches an address with a zone; the zone only
 	// says which interface a link-local address is on.
@@ -149,7 +144,7 @@ func blocked(a netip.Addr) bool {
 	if v4, ok := embeddedIPv4(a); ok {
 		a = v4
 	}
-	if slices.Contains(metadataAddrs, a) || a.IsMulticast() {
+	if a.IsMulticast() {
 		return true
 	}
 	if containsAny(fakeIPRanges, a) || containsAny(globalInside, a) {
