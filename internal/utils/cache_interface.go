@@ -182,6 +182,18 @@ func (mc *MemoryCache) evictOverBudget() {
 }
 
 // IsHealthy always returns true for memory cache
+// Del removes keys from the cache; keys that aren't there are ignored.
+func (mc *MemoryCache) Del(_ context.Context, keys ...string) error {
+	mc.mu.Lock()
+	defer mc.mu.Unlock()
+	for _, k := range keys {
+		if elem, ok := mc.items[k]; ok {
+			mc.removeElement(elem)
+		}
+	}
+	return nil
+}
+
 func (mc *MemoryCache) IsHealthy() bool {
 	return true
 }
@@ -400,6 +412,37 @@ func (fc *FallbackCache) flushDirty(ctx context.Context) {
 		delete(fc.dirty, k)
 	}
 	fc.dirtyMu.Unlock()
+}
+
+// Del removes keys from both caches. When primary can't take the delete
+// (unhealthy, or the DEL fails), the keys are tracked as dirty, exactly as
+// for a write primary missed: Get then reads them from fallback, where they
+// are gone, and flushDirty purges primary's copy once it is reachable again.
+func (fc *FallbackCache) Del(ctx context.Context, keys ...string) error {
+	var primaryErr error
+	if del, ok := fc.primary.(deleter); ok {
+		if fc.primary.IsHealthy() {
+			primaryErr = del.Del(ctx, keys...)
+		} else {
+			primaryErr = errRedisUnhealthy
+		}
+		for _, k := range keys {
+			if primaryErr != nil {
+				fc.markDirty(k)
+			} else {
+				fc.clearDirty(k)
+			}
+		}
+		if errors.Is(primaryErr, errRedisUnhealthy) {
+			// Not a failure to report: the dirty tracking above covers it.
+			primaryErr = nil
+		}
+	}
+	var fallbackErr error
+	if del, ok := fc.fallback.(deleter); ok {
+		fallbackErr = del.Del(ctx, keys...)
+	}
+	return errors.Join(primaryErr, fallbackErr)
 }
 
 // IsHealthy returns true if either cache is healthy

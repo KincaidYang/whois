@@ -165,12 +165,14 @@ func HandleDomain(ctx context.Context, w http.ResponseWriter, resource string, c
 	resource = registrableDomain(resource, icannSuffix(resource))
 	domain := resource
 	key := fmt.Sprintf("%s%s", cacheKeyPrefix, domain)
+	ctype := contentTypeJSON
 	if raw {
 		key = fmt.Sprintf("%sraw:%s", cacheKeyPrefix, domain)
+		ctype = contentTypeText
 	}
 
 	// Check if the RDAP or WHOIS information for the domain is cached
-	if serveFromCache(ctx, w, key, refresh) != cacheMiss {
+	if serveFromCache(ctx, w, key, ctype, refresh) != cacheMiss {
 		return
 	}
 
@@ -232,7 +234,7 @@ func queryRDAPDomain(ctx context.Context, domain, tld string) (_ queryOutcome, e
 		return queryOutcome{}, err
 	}
 
-	return queryOutcome{body: string(resultBytes), contentType: "application/json"}, nil
+	return queryOutcome{body: string(resultBytes), contentType: contentTypeJSON}, nil
 }
 
 // queryWhoisRaw queries WHOIS for a domain and returns the unparsed response
@@ -247,7 +249,7 @@ func queryWhoisRaw(ctx context.Context, domain, tld string) (_ queryOutcome, err
 
 	return queryOutcome{
 		body:        queryResult,
-		contentType: "text/plain; charset=utf-8",
+		contentType: contentTypeText,
 		ttl:         unverifiedWhoisTTL(ctx, queryResult, domain),
 	}, nil
 }
@@ -279,7 +281,7 @@ func queryWhoisDomain(ctx context.Context, domain, tld string) (_ queryOutcome, 
 		}
 		return queryOutcome{
 			body:        string(resultBytes),
-			contentType: "application/json",
+			contentType: contentTypeJSON,
 			ttl:         unverifiedWhoisTTL(ctx, queryResult, domain),
 		}, nil
 	}
@@ -297,7 +299,7 @@ func queryWhoisDomain(ctx context.Context, domain, tld string) (_ queryOutcome, 
 		return queryOutcome{}, err
 	}
 
-	return queryOutcome{body: string(resultBytes), contentType: "application/json"}, nil
+	return queryOutcome{body: string(resultBytes), contentType: contentTypeJSON}, nil
 }
 
 // unverifiedWhoisTTL decides how long a WHOIS reply that no parser has

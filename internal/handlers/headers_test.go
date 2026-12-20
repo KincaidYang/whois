@@ -73,7 +73,7 @@ func TestServeFromCacheUsesRemainingTTL(t *testing.T) {
 	}
 
 	w := httptest.NewRecorder()
-	if outcome := serveFromCache(ctx, w, "k", false); outcome != cacheServed {
+	if outcome := serveFromCache(ctx, w, "k", contentTypeJSON, false); outcome != cacheServed {
 		t.Fatalf("serveFromCache = %v, want cacheServed", outcome)
 	}
 
@@ -89,5 +89,25 @@ func TestServeFromCacheUsesRemainingTTL(t *testing.T) {
 	if maxAge < 5 || maxAge > 10 {
 		t.Errorf("max-age = %d, want close to the entry's remaining 10s TTL, not the full %ds config.CacheExpiration",
 			maxAge, int(config.CacheExpiration.Seconds()))
+	}
+}
+
+// TestRefreshResponseNotStored verifies a ?refresh response tells clients not
+// to store it, so a later forced refresh reaches the server instead of being
+// answered from a browser cache, while a plain miss keeps its max-age.
+func TestRefreshResponseNotStored(t *testing.T) {
+	w := httptest.NewRecorder()
+	writeUpstreamResult(w, queryOutcome{body: "{}", contentType: contentTypeJSON}, true)
+	if got := w.Header().Get("Cache-Control"); got != "no-store" {
+		t.Errorf("refresh: Cache-Control = %q, want no-store", got)
+	}
+	if got := w.Header().Get("X-Cache"); got != "REFRESH" {
+		t.Errorf("refresh: X-Cache = %q, want REFRESH", got)
+	}
+
+	w = httptest.NewRecorder()
+	writeUpstreamResult(w, queryOutcome{body: "{}", contentType: contentTypeJSON}, false)
+	if got := w.Header().Get("Cache-Control"); !strings.Contains(got, "max-age=") {
+		t.Errorf("plain miss: Cache-Control = %q, want a max-age", got)
 	}
 }

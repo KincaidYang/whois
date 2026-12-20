@@ -62,18 +62,19 @@ func TestHandlerUnknownTLD(t *testing.T) {
 	}
 }
 
-// TestHandlerTextPlainCacheHit verifies that a cached non-JSON payload is served
-// as text/plain, covering the content-type sniffing branch in HandleDomain.
+// TestHandlerTextPlainCacheHit verifies that a cached ?raw answer is served
+// as text/plain like the live one, even when the WHOIS text happens to start
+// with "{": the type used to be guessed from the first byte of the body.
 func TestHandlerTextPlainCacheHit(t *testing.T) {
 	domain := "textplaintest99999.cn"
-	key := handlers.CacheKeyPrefix + domain
-	cached := "Domain Name: textplaintest99999.cn\nRaw WHOIS text, not JSON\n"
+	key := handlers.CacheKeyPrefix + "raw:" + domain
+	cached := "{ registry banner }\nDomain Name: textplaintest99999.cn\nRaw WHOIS text, not JSON\n"
 	ctx := context.Background()
 	if err := config.CacheManager.Set(ctx, key, cached, time.Minute); err != nil {
 		t.Fatalf("failed to seed cache: %v", err)
 	}
 
-	req := httptest.NewRequest("GET", "/"+domain, nil)
+	req := httptest.NewRequest("GET", "/"+domain+"?raw=1", nil)
 	w := httptest.NewRecorder()
 	handler(w, req)
 
