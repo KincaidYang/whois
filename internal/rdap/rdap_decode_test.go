@@ -1,11 +1,9 @@
 package rdap
 
 import (
-	jsonv1 "encoding/json"
-	"encoding/json/v2"
+	"encoding/json"
 	"errors"
 	"io"
-	"reflect"
 	"testing"
 
 	"github.com/KincaidYang/whois/internal/utils"
@@ -94,7 +92,7 @@ const sampleASN = `{
 }`
 
 // parseAndEncode runs a parser and encodes its result the way the handlers
-// do (encoding/json v1). Those bytes are what REST and MCP clients receive
+// do. Those bytes are what REST and MCP clients receive
 // and what the cache stores.
 func parseAndEncode(t *testing.T, parse func() (any, error)) string {
 	t.Helper()
@@ -102,16 +100,16 @@ func parseAndEncode(t *testing.T, parse func() (any, error)) string {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	b, err := jsonv1.Marshal(info)
+	b, err := json.Marshal(info)
 	if err != nil {
 		t.Fatalf("encode: %v", err)
 	}
 	return string(b)
 }
 
-// TestOutputUnchangedByJSONV2 pins the encoded output byte for byte, so the
-// decoder used for upstream responses cannot leak into the public format.
-func TestOutputUnchangedByJSONV2(t *testing.T) {
+// TestOutputSnapshot pins the encoded output byte for byte, so a change in how
+// upstream responses are decoded cannot leak into the public format.
+func TestOutputSnapshot(t *testing.T) {
 	tests := []struct {
 		name  string
 		parse func() (any, error)
@@ -153,10 +151,12 @@ func TestOutputUnchangedByJSONV2(t *testing.T) {
 	}
 }
 
-// TestStrictDecodingRejects covers bodies encoding/json v1 accepts and v2
-// rejects. Each must fail as an unreadable response: not as a not-found,
-// which would be negative-cached.
-func TestStrictDecodingRejects(t *testing.T) {
+// TestLenientDecoding records that responses are decoded with the lenient
+// rules of the encoding/json API, on purpose: a duplicate member, invalid
+// UTF-8 or a member name in another case, anywhere in a registry's response,
+// must not turn the whole lookup into a failure. The strict defaults of
+// encoding/json/v2 would reject the first two outright.
+func TestLenientDecoding(t *testing.T) {
 	domain := func(r string) error { _, err := ParseRDAPResponseforDomain(r, "example.com"); return err }
 	ip := func(r string) error { _, err := ParseRDAPResponseforIP(r, "192.0.2.1"); return err }
 	asn := func(r string) error { _, err := ParseRDAPResponseforASN(r, 64500); return err }
@@ -172,47 +172,23 @@ func TestStrictDecodingRejects(t *testing.T) {
 			"vcardArray": ["vcard", [["fn", {"x": 1, "x": 2}, "text", "Registrar"]]]}]}`},
 		{"domain invalid UTF-8", domain, "{\"ldhName\": \"example.com\", \"status\": [\"\xff\"]}"},
 		{"domain lone surrogate", domain, `{"ldhName": "example.com", "status": ["\ud800"]}`},
+		{"domain member name case", domain, `{"LDHName": "example.com"}`},
 		{"ip duplicate member", ip, `{"startAddress": "192.0.2.0", "endAddress": "192.0.2.255", "name": "A", "name": "B"}`},
 		{"asn duplicate member", asn, `{"handle": "AS64500", "handle": "AS64500"}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var v any
-			if err := jsonv1.Unmarshal([]byte(tt.response), &v); err != nil {
-				t.Fatalf("v1 is expected to accept this body: %v", err)
-			}
-			err := tt.parse(tt.response)
-			if err == nil {
-				t.Fatal("expected the strict decoder to reject the body")
-			}
-			if errors.Is(err, utils.ErrResourceNotFound) || errors.Is(err, ErrInvalidResponse) {
-				t.Errorf("decoding failure reported as a semantic one: %v", err)
+			if err := tt.parse(tt.response); err != nil {
+				t.Errorf("expected the response to be accepted, got %v", err)
 			}
 		})
 	}
 }
 
-// TestMemberNamesAreCaseSensitive records the other strict default. Unlike
-// the cases above it raises no decoding error: a misspelled member is
-// ignored, so an identifying one fails the identity check, and a descriptive
-// one is missing from the result.
-func TestMemberNamesAreCaseSensitive(t *testing.T) {
-	if _, err := ParseRDAPResponseforDomain(`{"LDHName": "example.com"}`, "example.com"); !errors.Is(err, ErrInvalidResponse) {
-		t.Errorf("misspelled ldhName: err = %v, want ErrInvalidResponse", err)
-	}
-	info, err := ParseRDAPResponseforDomain(`{"ldhName": "example.com", "Status": ["active"]}`, "example.com")
-	if err != nil {
-		t.Fatalf("misspelled status: %v", err)
-	}
-	if len(info.Status) != 0 {
-		t.Errorf("misspelled status: got %v, want it ignored", info.Status)
-	}
-}
-
 // TestDecodeErrorsStayBadResponse checks that unreadable bodies match none of
-// the errors callers give a meaning to. io.ErrUnexpectedEOF matters most: v2
-// wraps it for truncated input, and the upstream failure metric would count
-// it as a broken connection instead of a bad response.
+// the errors callers give a meaning to. io.ErrUnexpectedEOF matters most:
+// encoding/json/v2 wraps it for truncated input, and the upstream failure
+// metric would count it as a broken connection instead of a bad response.
 func TestDecodeErrorsStayBadResponse(t *testing.T) {
 	parsers := map[string]func(string) error{
 		"domain": func(r string) error { _, err := ParseRDAPResponseforDomain(r, "example.com"); return err },
@@ -243,68 +219,6 @@ func TestDecodeErrorsStayBadResponse(t *testing.T) {
 			})
 		}
 	}
-}
-
-// decodeModes are the decoders compared below. "v1" and "v2-v1-options" have
-// the same (lenient) semantics, so that pair isolates the cost of the entry
-// point; "v2-strict" is what the parsers use, so comparing it with
-// "v2-v1-options" shows the cost of the semantics.
-var decodeModes = []struct {
-	name   string
-	decode func([]byte, any) error
-}{
-	{"v1", jsonv1.Unmarshal},
-	{"v2-v1-options", func(b []byte, out any) error { return json.Unmarshal(b, out, jsonv1.DefaultOptionsV1()) }},
-	{"v2-strict", func(b []byte, out any) error { return json.Unmarshal(b, out) }},
-}
-
-// checkSameDecoding fails unless every mode decodes data to the same value.
-func checkSameDecoding[T any](tb testing.TB, data string) {
-	tb.Helper()
-	var want T
-	for i, mode := range decodeModes {
-		var got T
-		if err := mode.decode([]byte(data), &got); err != nil {
-			tb.Fatalf("%s: %v", mode.name, err)
-		}
-		if i == 0 {
-			want = got
-		} else if !reflect.DeepEqual(got, want) {
-			tb.Fatalf("%s decoded %+v, %s decoded %+v", mode.name, got, decodeModes[0].name, want)
-		}
-	}
-}
-
-// TestDecodersAgreeOnValidResponses verifies that well-formed responses
-// decode to the same wire structs under v1 and v2.
-func TestDecodersAgreeOnValidResponses(t *testing.T) {
-	t.Run("domain", func(t *testing.T) { checkSameDecoding[rdapDomainResponse](t, sampleDomain) })
-	t.Run("ip", func(t *testing.T) { checkSameDecoding[rdapIPResponse](t, sampleIP) })
-	t.Run("asn", func(t *testing.T) { checkSameDecoding[rdapASNResponse](t, sampleASN) })
-}
-
-func benchmarkDecode[T any](b *testing.B, data string) {
-	checkSameDecoding[T](b, data)
-	raw := []byte(data)
-	for _, mode := range decodeModes {
-		b.Run(mode.name, func(b *testing.B) {
-			b.SetBytes(int64(len(raw)))
-			b.ReportAllocs()
-			for b.Loop() {
-				var out T
-				if err := mode.decode(raw, &out); err != nil {
-					b.Fatal(err)
-				}
-			}
-		})
-	}
-}
-
-// BenchmarkDecode compares the decoders on identical input and target types.
-func BenchmarkDecode(b *testing.B) {
-	b.Run("domain", func(b *testing.B) { benchmarkDecode[rdapDomainResponse](b, sampleDomain) })
-	b.Run("ip", func(b *testing.B) { benchmarkDecode[rdapIPResponse](b, sampleIP) })
-	b.Run("asn", func(b *testing.B) { benchmarkDecode[rdapASNResponse](b, sampleASN) })
 }
 
 func TestParseRDAPResponseforDomainIDNAndVCardOrder(t *testing.T) {
