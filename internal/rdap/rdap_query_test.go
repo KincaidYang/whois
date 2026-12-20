@@ -321,7 +321,11 @@ func TestDoRDAPRequestDeadlineIsNotNotFound(t *testing.T) {
 // TestProxyClientTLSHandshakeTimeout verifies the proxy client bounds its
 // dial and TLS handshake like the direct client does.
 func TestProxyClientTLSHandshakeTimeout(t *testing.T) {
-	tr, ok := proxyClient.Transport.(*http.Transport)
+	client := getHTTPClient("proxied") // builds the proxy client on first use
+	if client != proxyClient || client == nil {
+		t.Fatal("expected the proxy client for a proxied TLD")
+	}
+	tr, ok := client.Transport.(*http.Transport)
 	if !ok {
 		t.Fatalf("proxyClient.Transport is %T, want *http.Transport", proxyClient.Transport)
 	}
