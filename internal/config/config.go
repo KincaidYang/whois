@@ -178,10 +178,9 @@ func (c *AuthClient) ChargeBatch(now time.Time, n int) (retryAfter time.Duration
 	if n > c.Limiter.Burst() {
 		return 0, true
 	}
+	// n-1 < burst, so the reservation is always granted; the question is
+	// only how long it would have to wait.
 	reservation := c.Limiter.ReserveN(now, n-1)
-	if !reservation.OK() {
-		return 0, true
-	}
 	delay := reservation.DelayFrom(now)
 	if delay <= 0 {
 		return 0, false

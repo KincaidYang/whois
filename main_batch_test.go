@@ -245,3 +245,31 @@ func TestBatchAtBudgetPlusOne(t *testing.T) {
 			w.Header().Get("Retry-After"), w.Body.String())
 	}
 }
+
+// TestBatchShortBudgetRetryAfter covers a batch that fits the key's budget
+// but not what is left of it: it is refused with a Retry-After long enough
+// for the whole batch, the request's own token included.
+func TestBatchShortBudgetRetryAfter(t *testing.T) {
+	withTestBatch(t, true, 10)
+	withTestAuthClients(t, []config.AuthClient{limitedClient("three-key", "three", 3)})
+
+	// Spend one of three tokens.
+	first := httptest.NewRequest("GET", "/info", nil)
+	first.Header.Set("X-API-Key", "three-key")
+	if w := authRequest(first); w.Code != http.StatusOK {
+		t.Fatalf("first request: expected 200, got %d", w.Code)
+	}
+
+	// The batch takes one more on entry, leaving one for its 2 remaining
+	// items. Its retry needs all three, two more than are left: 40s at 20s
+	// per token.
+	req := httptest.NewRequest("POST", "/batch", strings.NewReader(`{"queries": ["a.cn", "b.cn", "c.cn"]}`))
+	req.Header.Set("X-API-Key", "three-key")
+	w := authRequest(req)
+	if w.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected 429, got %d: %s", w.Code, w.Body.String())
+	}
+	if got := w.Header().Get("Retry-After"); got != "40" {
+		t.Errorf("Retry-After = %q, want \"40\"", got)
+	}
+}
