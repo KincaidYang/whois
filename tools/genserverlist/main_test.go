@@ -165,7 +165,7 @@ func TestWriteCollisions(t *testing.T) {
 		"io": "https://rdap.identitydigital.se/", // conflicting: different server
 	}
 
-	if !writeCollisions(&summary, custom, fresh) {
+	if !writeCollisions(&summary, custom, nil, fresh) {
 		t.Fatal("collisions not reported")
 	}
 	out := summary.String()
@@ -180,11 +180,36 @@ func TestWriteCollisions(t *testing.T) {
 	}
 
 	var quiet strings.Builder
-	if writeCollisions(&quiet, map[string]string{"my": "https://rdap.mynic.my/rdap/"}, fresh) {
+	if writeCollisions(&quiet, map[string]string{"my": "https://rdap.mynic.my/rdap/"}, nil, fresh) {
 		t.Error("reported a collision for an entry IANA does not publish")
 	}
 	if quiet.Len() != 0 {
 		t.Errorf("wrote %q with nothing to report", quiet.String())
+	}
+}
+
+// TestWriteCollisionsErrata verifies a custom entry correcting a known IANA
+// error stays quiet only while IANA publishes exactly the recorded wrong URL.
+func TestWriteCollisionsErrata(t *testing.T) {
+	custom := map[string]string{"sn": "https://rdap.nic.sn/"}
+	errata := map[string]string{"sn": "https://rdap.nic.sn/whois43/"}
+
+	var quiet strings.Builder
+	if writeCollisions(&quiet, custom, errata, map[string]string{"sn": "https://rdap.nic.sn/whois43/"}) || quiet.Len() != 0 {
+		t.Errorf("reported a known IANA error: %q", quiet.String())
+	}
+
+	for name, ianaURL := range map[string]string{
+		"IANA fixed its entry": "https://rdap.nic.sn/",
+		"IANA moved elsewhere": "https://rdap.example.sn/",
+	} {
+		var summary strings.Builder
+		if !writeCollisions(&summary, custom, errata, map[string]string{"sn": ianaURL}) {
+			t.Errorf("%s: collision not reported", name)
+		}
+		if !strings.Contains(summary.String(), "`sn`") {
+			t.Errorf("%s: sn missing from summary: %s", name, summary.String())
+		}
 	}
 }
 

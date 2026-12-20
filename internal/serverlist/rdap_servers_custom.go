@@ -5,8 +5,9 @@ package serverlist
 // These entries always take precedence over both the compiled-in baseline
 // and any live IANA-fetched data.
 //
-// TLDs listed here support RDAP but are not included in
-// https://data.iana.org/rdap/dns.json.
+// Most TLDs listed here support RDAP but are not included in
+// https://data.iana.org/rdap/dns.json. The rest correct a wrong IANA entry and
+// are also listed in ianaRdapErrata.
 var customRdapServers = map[string]string{
 	"us": "https://rdap.nic.us/",
 	"me": "https://rdap.identitydigital.services/rdap/",
@@ -14,4 +15,17 @@ var customRdapServers = map[string]string{
 	"de": "https://rdap.denic.de/",
 	"io": "https://rdap.donuts.co/rdap/",
 	"my": "https://rdap.mynic.my/rdap/",
+	"sn": "https://rdap.nic.sn/",
+}
+
+// ianaRdapErrata records, for each custom entry that corrects IANA, the wrong
+// URL IANA publishes. tools/genserverlist reports a custom entry that IANA
+// also publishes, and fails the monthly refresh; it stays quiet only while
+// IANA still publishes exactly the URL recorded here. Once IANA changes it,
+// the entry is reported again, and both lines can be removed.
+var ianaRdapErrata = map[string]string{
+	// IANA lists https://rdap.nic.sn/whois43/, a gateway that wraps WHOIS
+	// text in {"whois43response": "..."}: no rdapConformance, no
+	// objectClassName, no ldhName. The RDAP service itself is at the root.
+	"sn": "https://rdap.nic.sn/whois43/",
 }

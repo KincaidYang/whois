@@ -30,6 +30,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only the wording of some startup errors for an invalid `config.yaml` differs
   (for example `yaml: construct errors:` instead of `yaml: unmarshal errors:`).
 
+### Fixed
+- `.sn` domain lookups return the registry's data again. IANA's bootstrap
+  lists `https://rdap.nic.sn/whois43/`, a gateway that returns WHOIS text
+  wrapped in JSON rather than an RDAP object, so `.sn` queries came back empty
+  and, since 1.4.0, failed. The registry's RDAP service at
+  `https://rdap.nic.sn/` is now used instead. The monthly
+  server-list refresh keeps reporting an override like this one as soon as
+  IANA changes its entry, so the correction can be removed once IANA fixes it.
+
 ## [1.6.2] - 2026-12-15
 
 ### Changed
