@@ -80,10 +80,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `240.0.0.0/4` and the broadcast address, `100::/64`, `2001::/23` (except
   its globally reachable anycast blocks) and `5f00::/16`. 6to4 addresses
   (`2002::/16`) are judged by the IPv4 address they reach, as `64:ff9b::/96`
-  already was, so a private IPv4 address can't be reached through them. The
-  fake-IP ranges `100.64.0.0/10` and `198.18.0.0/15`, and the NAT64
-  local-use prefix `64:ff9b:1::/48` (whose IPv4 layout depends on the local
-  gateway), stay allowed.
+  already was, so a private IPv4 address can't be reached through them.
+  `198.18.0.0/15`, the default fake-IP range of Clash/mihomo, Surge and
+  sing-box, and the NAT64 local-use prefix `64:ff9b:1::/48` (whose IPv4
+  layout depends on the local gateway) stay allowed.
+- The shared address space `100.64.0.0/10` is refused as well. It was left
+  open since 1.4.0 as a fake-IP range, but the common proxy tools use
+  `198.18.0.0/15` for that; what does live in `100.64.0.0/10` is carrier-grade
+  NAT, Tailscale networks and Alibaba Cloud's internal services, so an
+  upstream resolving or redirecting there could reach into them. If you set
+  a proxy tool's fake-IP range inside `100.64.0.0/10` yourself, move it to
+  `198.18.0.0/15`.
 - `.ru`/`.su` nameservers in their own domain no longer include their glue
   addresses: `ns5.nic.ru. 31.177.67.100, 2a02:…` came out as one
   "nameserver".

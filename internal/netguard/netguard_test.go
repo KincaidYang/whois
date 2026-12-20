@@ -25,18 +25,20 @@ func TestBlocked(t *testing.T) {
 		"::ffff:127.0.0.1": true, // IPv4-mapped loopback
 		"8.8.8.8":          false,
 		"2001:4860::8888":  false,
-		"100.64.0.1":       false, // CGNAT: left alone …
-		"100.100.100.200":  true,  // … except Alibaba Cloud's metadata endpoint
+		"100.64.0.1":       true,  // shared address space (CGNAT) …
+		"100.100.100.100":  true,  // … Tailscale's MagicDNS …
+		"100.100.100.200":  true,  // … and Alibaba Cloud's metadata endpoint
 		"169.254.0.23":     true,  // Tencent Cloud metadata
 		"fd00:ec2::254":    true,  // AWS IPv6 metadata
-		"198.18.0.1":       false, // fake-IP DNS range of Clash/Surge
+		"198.18.0.1":       false, // default fake-IP range of Clash/mihomo, Surge, sing-box
 		// NAT64 (64:ff9b::/96) is judged by the IPv4 address it reaches.
 		"64:ff9b::a00:1":     true,  // 10.0.0.1
 		"64:ff9b::7f00:1":    true,  // 127.0.0.1
 		"64:ff9b::a9fe:a9fe": true,  // 169.254.169.254
 		"64:ff9b::6464:64c8": true,  // 100.100.100.200
 		"64:ff9b::808:808":   false, // 8.8.8.8: NAT64 to the public internet keeps working
-		"64:ff9b::6440:1":    false, // 100.64.0.1
+		"64:ff9b::6440:1":    true,  // 100.64.0.1
+		"64:ff9b::c612:1":    false, // 198.18.0.1
 		// The rest of IANA's not-globally-reachable blocks.
 		"0.1.2.3":         true,  // "this network"
 		"192.0.0.8":       true,  // IETF protocol assignments
