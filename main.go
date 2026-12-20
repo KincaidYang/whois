@@ -198,18 +198,15 @@ func chargeMCPBatch(next http.Handler) http.Handler {
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(body))
-		if calls := countBatchToolCalls(body); calls > 1 {
-			reservation := client.Limiter.ReserveN(time.Now(), calls-1)
-			if !reservation.OK() {
-				utils.WriteRateLimitedBatch(w)
-				return
-			}
-			if delay := reservation.Delay(); delay > 0 {
-				reservation.Cancel()
-				slog.WarnContext(r.Context(), "per-key rate limit reached", "client", client.Name, "path", r.URL.Path)
-				utils.WriteRateLimitedAfter(w, delay)
-				return
-			}
+		retryAfter, tooLarge := client.ChargeBatch(time.Now(), countBatchToolCalls(body))
+		switch {
+		case tooLarge:
+			utils.WriteRateLimitedBatch(w)
+			return
+		case retryAfter > 0:
+			slog.WarnContext(r.Context(), "per-key rate limit reached", "client", client.Name, "path", r.URL.Path)
+			utils.WriteRateLimitedAfter(w, retryAfter)
+			return
 		}
 		next.ServeHTTP(w, r)
 	})

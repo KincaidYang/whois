@@ -117,6 +117,10 @@ func buildIndex(servers map[string]string) serverIndex {
 				continue
 			}
 			idx.asnRangeList = append(idx.asnRangeList, asnRangeEntry{lower: uint32(lower), upper: uint32(upper), url: url})
+		} else if n, err := strconv.ParseUint(key, 10, 32); err == nil {
+			// IANA lists some single ASNs on their own ("2043"), not as a
+			// range. No TLD is all digits, so a numeric key is always one.
+			idx.asnRangeList = append(idx.asnRangeList, asnRangeEntry{lower: uint32(n), upper: uint32(n), url: url})
 		}
 	}
 

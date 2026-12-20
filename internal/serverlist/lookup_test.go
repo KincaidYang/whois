@@ -2,6 +2,7 @@ package serverlist
 
 import (
 	"net"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -154,5 +155,46 @@ func TestIANARdapErrata(t *testing.T) {
 		if got, ok := LookupRdapServer(tld); !ok || got != customRdapServers[tld] {
 			t.Errorf("%s: LookupRdapServer = %q, %v; want %q", tld, got, ok, customRdapServers[tld])
 		}
+	}
+}
+
+// TestLookupASNKeySingleNumbers covers ASNs IANA lists on their own rather
+// than as a range ("2043", "2047"): they used to be skipped when the index was
+// built, so those ASNs had no RDAP server.
+func TestLookupASNKeySingleNumbers(t *testing.T) {
+	for _, asn := range []uint32{2043, 2047} {
+		got, ok := LookupASNKey(asn)
+		if !ok || got != compiledRdapServers[strconv.Itoa(int(asn))] {
+			t.Errorf("AS%d: got %q, %v; want %q", asn, got, ok, compiledRdapServers[strconv.Itoa(int(asn))])
+		}
+	}
+}
+
+// TestCompiledASNKeysResolve checks every ASN entry in the compiled table,
+// range or single number, resolves at both of its ends to its own server.
+func TestCompiledASNKeysResolve(t *testing.T) {
+	checked := 0
+	for key, url := range compiledRdapServers {
+		lo, hi, isRange := strings.Cut(key, "-")
+		if !isRange {
+			hi = lo
+		}
+		lower, err1 := strconv.ParseUint(lo, 10, 32)
+		upper, err2 := strconv.ParseUint(hi, 10, 32)
+		if err1 != nil || err2 != nil {
+			continue // a TLD or a CIDR prefix
+		}
+		if _, custom := customRdapServers[key]; custom {
+			continue
+		}
+		for _, asn := range []uint64{lower, upper} {
+			if got, ok := LookupASNKey(uint32(asn)); !ok || got != url {
+				t.Errorf("AS%d (entry %q): got %q, %v; want %q", asn, key, got, ok, url)
+			}
+		}
+		checked++
+	}
+	if checked == 0 {
+		t.Fatal("no ASN entries found in the compiled table")
 	}
 }

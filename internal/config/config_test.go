@@ -10,6 +10,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"golang.org/x/time/rate"
 )
 
 const validYAML = `
@@ -739,5 +742,64 @@ func TestRedisOptions(t *testing.T) {
 	opts = redisOptions(&cfg)
 	if opts.TLSConfig == nil || opts.TLSConfig.MinVersion != tls.VersionTLS12 || !opts.TLSConfig.InsecureSkipVerify {
 		t.Errorf("redis.tls with tlsSkipVerify: got %+v", opts.TLSConfig)
+	}
+}
+
+// TestChargeBatchRetryAfterSucceeds replays a client that follows
+// Retry-After: with 1 of 2 tokens left, a batch of 2 is refused, and the
+// retry at exactly the advertised time must go through. The withAuth token
+// is charged again on every attempt and can't be refunded, so a Retry-After
+// covering only the remaining n-1 tokens kept the client refused forever.
+func TestChargeBatchRetryAfterSucceeds(t *testing.T) {
+	client := &AuthClient{Name: "k", RateLimit: 2, Limiter: rate.NewLimiter(rate.Limit(2)/60, 2)}
+	now := time.Unix(1_800_000_000, 0)
+	client.Limiter.AllowN(now, 1) // one token left
+
+	// What withAuth does, then the batch charge.
+	attempt := func(at time.Time) (time.Duration, bool) {
+		if r := client.Limiter.ReserveN(at, 1); r.DelayFrom(at) > 0 {
+			r.CancelAt(at)
+			t.Fatalf("withAuth itself was refused at %v", at)
+		}
+		return client.ChargeBatch(at, 2)
+	}
+
+	retryAfter, tooLarge := attempt(now)
+	if tooLarge || retryAfter <= 0 {
+		t.Fatalf("first attempt: retryAfter=%v tooLarge=%v, want a positive retryAfter", retryAfter, tooLarge)
+	}
+	if retryAfter != 60*time.Second {
+		t.Errorf("retryAfter = %v, want 60s (two tokens at 30s each)", retryAfter)
+	}
+	if again, _ := attempt(now.Add(retryAfter)); again != 0 {
+		t.Errorf("retry at the advertised time refused again (retryAfter %v)", again)
+	}
+}
+
+// TestChargeBatchTooLarge verifies a batch larger than the whole per-minute
+// budget is reported as never fitting, while one exactly at the budget fits
+// a full bucket.
+func TestChargeBatchTooLarge(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	newClient := func() *AuthClient {
+		return &AuthClient{Name: "k", RateLimit: 2, Limiter: rate.NewLimiter(rate.Limit(2)/60, 2)}
+	}
+
+	// Batch of 3 on a 2/min key: N-1 = 2 fits the burst, but N never does.
+	c := newClient()
+	c.Limiter.AllowN(now, 1) // withAuth's token
+	if _, tooLarge := c.ChargeBatch(now, 3); !tooLarge {
+		t.Error("batch of 3 on a 2/min key: want tooLarge")
+	}
+
+	c = newClient()
+	c.Limiter.AllowN(now, 1)
+	if retryAfter, tooLarge := c.ChargeBatch(now, 2); tooLarge || retryAfter != 0 {
+		t.Errorf("batch of 2 on a full 2/min key: retryAfter=%v tooLarge=%v, want it charged", retryAfter, tooLarge)
+	}
+
+	var unlimited *AuthClient
+	if retryAfter, tooLarge := unlimited.ChargeBatch(now, 50); tooLarge || retryAfter != 0 {
+		t.Error("no client: want no charge")
 	}
 }

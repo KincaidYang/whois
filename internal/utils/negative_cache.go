@@ -41,11 +41,13 @@ func IsNegativeCacheHit(w http.ResponseWriter, data string) bool {
 	if !strings.HasPrefix(data, negativeCachePrefix) {
 		return false
 	}
+	// Answer exactly as the live query did (HandleQueryError), so a client
+	// sees the same problem document whether or not the result was cached.
 	switch strings.TrimPrefix(data, negativeCachePrefix) {
 	case negDenied:
-		HandleHTTPError(w, ErrorTypeForbidden, "The registry denied the query")
+		HandleQueryError(context.Background(), w, ErrQueryDenied)
 	default:
-		HandleHTTPError(w, ErrorTypeNotFound, "Resource not found")
+		HandleQueryError(context.Background(), w, ErrResourceNotFound)
 	}
 	return true
 }

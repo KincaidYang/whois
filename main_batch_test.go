@@ -225,3 +225,23 @@ func TestBatchOverBudget(t *testing.T) {
 		t.Errorf("expected the over-budget detail, got: %s", w.Body.String())
 	}
 }
+
+// TestBatchAtBudgetPlusOne covers a batch one larger than the key's budget:
+// its N-1 extra tokens fit the bucket, so it used to get a Retry-After, but
+// with the token withAuth takes every retry falls one short again. It can
+// never succeed and must say so.
+func TestBatchAtBudgetPlusOne(t *testing.T) {
+	withTestBatch(t, true, 10)
+	withTestAuthClients(t, []config.AuthClient{limitedClient("two-key", "two", 2)})
+
+	req := httptest.NewRequest("POST", "/batch", strings.NewReader(`{"queries": ["a.cn", "b.cn", "c.cn"]}`))
+	req.Header.Set("X-API-Key", "two-key")
+	w := authRequest(req)
+	if w.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected 429, got %d", w.Code)
+	}
+	if w.Header().Get("Retry-After") != "" || !strings.Contains(w.Body.String(), "Reduce the batch size") {
+		t.Errorf("expected the over-budget answer without Retry-After, got Retry-After %q: %s",
+			w.Header().Get("Retry-After"), w.Body.String())
+	}
+}
