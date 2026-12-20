@@ -199,6 +199,35 @@ func initLogger(levelStr string) {
 	}))))
 }
 
+// redisOptions builds the Redis client options from the configuration, or
+// returns nil when redis.addr is empty and Redis is not to be used.
+func redisOptions(config *Config) *redis.Options {
+	if config.Redis.Addr == "" {
+		return nil
+	}
+	options := &redis.Options{
+		Addr:            config.Redis.Addr,
+		Password:        config.Redis.Password,
+		DB:              config.Redis.DB,
+		PoolSize:        10,
+		MinIdleConns:    0,
+		MaxRetries:      1,
+		MinRetryBackoff: 8 * time.Millisecond,
+		MaxRetryBackoff: 512 * time.Millisecond,
+		DialTimeout:     2 * time.Second,
+		ReadTimeout:     2 * time.Second,
+		WriteTimeout:    2 * time.Second,
+		PoolTimeout:     2 * time.Second,
+	}
+	if config.Redis.TLS {
+		options.TLSConfig = &tls.Config{
+			MinVersion:         tls.VersionTLS12,
+			InsecureSkipVerify: config.Redis.TLSSkipVerify,
+		}
+	}
+	return options
+}
+
 var loadOnce sync.Once
 
 // Load reads the configuration file, applies environment overrides and
@@ -229,28 +258,7 @@ func load() {
 	// Initialize the Redis client with custom options. An empty redis.addr
 	// means Redis is deliberately not used: no client is created (RedisClient
 	// stays nil) and the service runs on the in-memory cache alone.
-	if config.Redis.Addr != "" {
-		options := &redis.Options{
-			Addr:            config.Redis.Addr,
-			Password:        config.Redis.Password,
-			DB:              config.Redis.DB,
-			PoolSize:        10,
-			MinIdleConns:    0,
-			MaxRetries:      1,
-			MinRetryBackoff: 8 * time.Millisecond,
-			MaxRetryBackoff: 512 * time.Millisecond,
-			DialTimeout:     2 * time.Second,
-			ReadTimeout:     2 * time.Second,
-			WriteTimeout:    2 * time.Second,
-			PoolTimeout:     2 * time.Second,
-		}
-		if config.Redis.TLS {
-			options.TLSConfig = &tls.Config{
-				MinVersion:         tls.VersionTLS12,
-				InsecureSkipVerify: config.Redis.TLSSkipVerify,
-			}
-		}
-
+	if options := redisOptions(&config); options != nil {
 		RedisClient = redis.NewClient(options)
 
 		// Suppress Redis client's internal error logging by setting a discard logger
