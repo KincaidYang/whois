@@ -121,8 +121,9 @@ var whoisParsers = map[string]func(string, string) (model.DomainInfo, error){
 // When refresh is true the cache read is skipped: the query goes upstream and
 // its result overwrites the cached entry (X-Cache: REFRESH).
 func HandleDomain(ctx context.Context, w http.ResponseWriter, resource string, cacheKeyPrefix string, raw, refresh bool) {
-	// Convert the domain to Punycode encoding (supports IDN domains)
-	punycodeDomain, err := idna.ToASCII(resource)
+	// Callers pass the canonical form from utils.ClassifyResource; converting
+	// again is a no-op for it and keeps the function safe on its own.
+	punycodeDomain, err := utils.DomainToASCII(resource)
 	if err != nil {
 		utils.HandleHTTPError(w, utils.ErrorTypeBadRequest, "Invalid domain name: "+resource)
 		return

@@ -14,8 +14,30 @@ var (
 	// domainRegex is matched against the ASCII/punycode form (see IsDomain), so
 	// the final label may be either an alphabetic TLD or a punycode TLD such as
 	// "xn--fiqs8s" (.中国), which contains digits and hyphens.
-	domainRegex = regexp.MustCompile(`^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+(?:[a-zA-Z]{2,}|xn--[a-zA-Z0-9-]+)$`)
+	domainRegex = regexp.MustCompile(`^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+(?:[a-zA-Z]{2,63}|xn--[a-zA-Z0-9-]{1,59})$`)
 )
+
+// idnaProfile is the one IDNA conversion every domain goes through, so that
+// equivalent spellings of a name share a cache entry and an upstream query:
+// UTS #46 lookup mapping (case folding, NFC, full-width letters and the
+// ideographic full stop "。" mapped to ASCII), the bidi rule, and the DNS
+// length limits (no empty label, labels up to 63 octets, names up to 253).
+// The hyphen check is off: it refuses "--" in the third and fourth position
+// of any label, and real hostnames such as r3---sn-….googlevideo.com have
+// one; domainRegex still refuses a leading or trailing hyphen.
+var idnaProfile = idna.New(
+	idna.MapForLookup(),
+	idna.BidiRule(),
+	idna.VerifyDNSLength(true),
+	idna.CheckHyphens(false),
+)
+
+// DomainToASCII returns the canonical ASCII form of a domain name: lowercase,
+// A-labels for IDNs. It is idempotent, so a name already in that form comes
+// back unchanged.
+func DomainToASCII(name string) (string, error) {
+	return idnaProfile.ToASCII(name)
+}
 
 // IsASN reports whether the given resource is an Autonomous System Number (ASN).
 func IsASN(resource string) bool {
@@ -42,8 +64,11 @@ const (
 // one resource share a cache entry and one upstream query instead of one per
 // spelling. Masking the host bits off a prefix also matches RFC 9082, which
 // defines the ip query as the network rather than an address inside it.
-// Domains and ASNs are returned unchanged: HandleDomain applies IDNA and
-// public-suffix normalization, HandleASN reduces an ASN to its digits.
+// Domains are returned in their canonical ASCII form (see DomainToASCII):
+// "müller.de" spelled with a precomposed ü or with u and a combining
+// diaeresis, or "例子。中国" with an ideographic full stop, are one name.
+// HandleDomain then reduces the name to its registrable domain. ASNs are
+// returned unchanged: HandleASN reduces them to their digits.
 func ClassifyResource(s string) (kind, canonical string) {
 	if ip := net.ParseIP(s); ip != nil {
 		return KindIP, ip.String()
@@ -54,26 +79,26 @@ func ClassifyResource(s string) (kind, canonical string) {
 	if IsASN(s) {
 		return KindASN, s
 	}
-	if IsDomain(s) {
-		return KindDomain, s
+	if ascii, ok := domainASCII(s); ok {
+		return KindDomain, ascii
 	}
 	return KindUnknown, s
 }
 
 // IsDomain reports whether the given resource is a valid domain name.
-// IDN (Unicode) domains such as "müller.de" or "例子.cn" are converted to their
-// ASCII/punycode form before validation, matching the conversion HandleDomain
-// performs, so they are accepted at the entry point.
+// IDN (Unicode) domains such as "müller.de" or "例子.cn" are accepted: they
+// are validated in their ASCII form, as ClassifyResource returns them.
 func IsDomain(resource string) bool {
-	ascii, err := idna.ToASCII(resource)
-	if err != nil {
-		return false
-	}
-	// The regex bounds each label at 63 octets; RFC 1035 also bounds the
-	// whole name at 253 (255 on the wire), which only a length check can.
-	return len(ascii) <= maxDomainLength && domainRegex.MatchString(ascii)
+	_, ok := domainASCII(resource)
+	return ok
 }
 
-// maxDomainLength is the longest domain name in presentation form, without
-// the trailing root dot (RFC 1035 section 2.3.4).
-const maxDomainLength = 253
+// domainASCII converts name with DomainToASCII and reports whether the result
+// is a valid domain name. idnaProfile enforces the DNS length limits.
+func domainASCII(name string) (string, bool) {
+	ascii, err := DomainToASCII(name)
+	if err != nil || !domainRegex.MatchString(ascii) {
+		return "", false
+	}
+	return ascii, true
+}

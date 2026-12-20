@@ -51,7 +51,15 @@ func TestClassifyResource(t *testing.T) {
 		{"as12345", KindASN, "as12345"},
 		{"12345", KindASN, "12345"},
 		{"example.com", KindDomain, "example.com"},
-		{"例子.中国", KindDomain, "例子.中国"}, // normalization is HandleDomain's job
+		{"例子.中国", KindDomain, "xn--fsqu00a.xn--fiqs8s"},
+		// Equivalent spellings of one name share one canonical form.
+		{"例子。中国", KindDomain, "xn--fsqu00a.xn--fiqs8s"},     // ideographic full stop
+		{"例子．中国", KindDomain, "xn--fsqu00a.xn--fiqs8s"},     // full-width full stop
+		{"m\u00fcller.de", KindDomain, "xn--mller-kva.de"},  // precomposed ü
+		{"mu\u0308ller.de", KindDomain, "xn--mller-kva.de"}, // u + combining diaeresis
+		{"\uff45xample.com", KindDomain, "example.com"},     // full-width e
+		{"r3---sn-ab5l6nzr.googlevideo.com", KindDomain, "r3---sn-ab5l6nzr.googlevideo.com"},
+		{"\u200dexample.com", KindUnknown, "\u200dexample.com"}, // stray zero-width joiner
 		{"example.com/24", KindUnknown, "example.com/24"},
 		{"!!not-valid!!", KindUnknown, "!!not-valid!!"},
 		{"", KindUnknown, ""},
@@ -85,6 +93,9 @@ func TestIsDomain(t *testing.T) {
 		{"例子.cn", true},                  // IDN (Chinese label, ASCII TLD)
 		{"例子.中国", true},                  // IDN with internationalized (punycode) TLD
 		{"xn--fsqu00a.xn--fiqs8s", true}, // already-punycode IDN + punycode TLD
+		{"example." + strings.Repeat("a", 63), true},
+		{"example." + strings.Repeat("a", 64), false}, // TLD label over 63 octets
+		{"xn--zz.com", false},                         // invalid punycode
 	}
 
 	// Every label is within its own 63-octet limit, but the whole name is

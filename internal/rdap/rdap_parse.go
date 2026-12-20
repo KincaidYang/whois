@@ -13,7 +13,6 @@ import (
 
 	"github.com/KincaidYang/whois/internal/model"
 	"github.com/KincaidYang/whois/internal/utils"
-	"golang.org/x/net/idna"
 )
 
 // Internal structs for safe RDAP JSON deserialization.
@@ -165,10 +164,11 @@ func checkCommon(c rdapCommon, wantClass string) error {
 }
 
 // normalizeDomainName reduces a domain name to the form names are compared
-// in: lowercase A-labels, no trailing root dot.
+// in: the canonical ASCII form queries use (utils.DomainToASCII), no
+// trailing root dot.
 func normalizeDomainName(name string) string {
 	name = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(name)), ".")
-	if ascii, err := idna.ToASCII(name); err == nil {
+	if ascii, err := utils.DomainToASCII(name); err == nil {
 		return ascii
 	}
 	return name
