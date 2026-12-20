@@ -259,7 +259,7 @@ func NewHandler(version string) http.Handler {
 	}, &mcp.StreamableHTTPOptions{
 		// DNS-rebinding protection rejects requests whose Host header is not
 		// localhost. Behind a reverse proxy the Host header is the public
-		// domain, so protection is off unless mcp.localhostprotection is set.
+		// domain, so protection is off unless mcp.localhostProtection is set.
 		DisableLocalhostProtection: !config.MCPLocalhostProtection,
 		// The server only exposes tools — it never sends notifications or
 		// server-initiated requests — so sessions carry no state worth keeping.

@@ -6,7 +6,9 @@
 
 A domain WHOIS query tool implemented in Golang, supporting WHOIS information queries for all publicly queryable TLD domains, IPv4/v6, and ASN.
 
-In compliance with ICANN's "Temporary Specification for gTLD Registration Data" and the EU's "General Data Protection Regulation" (GDPR), when querying domain information, the program only returns essential information (see response examples below) and does not return the owner's `contact information`, `address`, `phone number`, `email`, and other personal fields.
+In compliance with ICANN's "Temporary Specification for gTLD Registration Data" and the EU's "General Data Protection Regulation" (GDPR), the domain information the program parses and returns contains only essential fields (see response examples below), not the owner's `contact information`, `address`, `phone number`, `email` or other personal fields.
+
+Exception: for ccTLDs the program cannot parse yet (answered with `"unparsed": true`), and for `?raw=1` queries, the registry's published WHOIS text is returned as is; whether it includes such personal data depends on that registry's publication policy.
 
 Demo Sites:
 - [https://whois.ddnsip.cn](https://whois.ddnsip.cn)
@@ -17,10 +19,12 @@ Demo Sites:
 ### Docker Deployment
 
 ```bash
+# A dedicated network: Redis is reachable only inside it, with no port published on the host
+docker network create whois
 # Install Redis
-docker run -d --name redis -p 6379:6379 redis:latest
+docker run -d --name redis --network whois redis:latest
 # Run whois
-docker run -d --name whois -p 8043:8043 --link redis:redis jinzeyang/whois
+docker run -d --name whois --network whois -p 8043:8043 jinzeyang/whois
 ```
 
 ### Download
@@ -132,7 +136,7 @@ Every configuration option can be overridden via environment variables (which ta
 | `WHOIS_BATCH_MAX_ITEMS` | `batch.maxItems` | `10` | Maximum queries per batch request |
 | `WHOIS_MCP_LOCALHOST_PROTECTION` | `mcp.localhostProtection` | `false` | `true`/`1` enables DNS-rebinding protection for /mcp |
 
-Boolean variables accept only `true` and `1`; anything else is treated as `false`. Numeric variables that fail to parse are silently ignored, leaving the config-file/default value in place.
+Boolean variables accept `true`/`1` and `false`/`0` (case-insensitive); numeric variables are trimmed of surrounding whitespace. A value that can't be read is logged as a warning, and the config-file/default value stays in place.
 
 Environment-only deployment example (no config file mounted):
 
@@ -141,7 +145,7 @@ docker run -d --name whois -p 8043:8043 \
   -e WHOIS_REDIS_ADDR=redis:6379 \
   -e WHOIS_BOOTSTRAP_INTERVAL=86400 \
   -e WHOIS_AUTH_KEYS=secret1,secret2 \
-  --link redis:redis jinzeyang/whois
+  --network whois jinzeyang/whois
 ```
 
 **Configuration Notes:**

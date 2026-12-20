@@ -55,6 +55,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An invalid `WHOIS_BATCH_MAX_ITEMS` is logged and the configured value kept,
   like the other integer variables; it used to be ignored without a word,
   and surrounding whitespace made a valid number count as invalid.
+- The README's privacy note no longer says contact details are never
+  returned. That holds for parsed results; for ccTLDs without a parser
+  (`"unparsed": true`) and for `?raw=1`, the registry's published WHOIS text
+  is returned as is, and may include whatever that registry publishes.
+- The README's Docker example runs Redis on a private Docker network instead
+  of publishing port 6379, without a password, on every host interface, and
+  uses `--network` in place of the legacy `--link`. Its note on environment
+  variables now matches their behavior: `false`/`0` are accepted, and an
+  unreadable value is logged and ignored.
+- The startup warning about an open instance names `mcp.localhostProtection`
+  with its current spelling.
 - `.sn` domain lookups return the registry's data again. IANA's bootstrap
   lists `https://rdap.nic.sn/whois43/`, a gateway that returns WHOIS text
   wrapped in JSON rather than an RDAP object, so `.sn` queries came back empty
