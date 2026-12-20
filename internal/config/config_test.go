@@ -518,6 +518,7 @@ func TestEnvOverrideIntegers(t *testing.T) {
 	t.Setenv("WHOIS_RATE_LIMIT", " 25 ")
 	t.Setenv("WHOIS_MEMORY_MAX_BYTES", "lots")
 	t.Setenv("WHOIS_NEGATIVE_CACHE_EXPIRATION", "-1")
+	t.Setenv("WHOIS_BATCH_MAX_ITEMS", " 2 ")
 
 	var cfg Config
 	cfg.Server.Port = 8043
@@ -539,6 +540,9 @@ func TestEnvOverrideIntegers(t *testing.T) {
 	}
 	if cfg.Cache.NegativeExpiration != -1 {
 		t.Errorf("WHOIS_NEGATIVE_CACHE_EXPIRATION: got %d, want -1", cfg.Cache.NegativeExpiration)
+	}
+	if cfg.Batch.MaxItems != 2 {
+		t.Errorf("WHOIS_BATCH_MAX_ITEMS: got %d, want 2", cfg.Batch.MaxItems)
 	}
 	out := logs.String()
 	for _, env := range []string{"WHOIS_PORT", "WHOIS_MEMORY_MAX_BYTES"} {
@@ -598,5 +602,110 @@ func TestHttpClientNegotiatesHTTP2(t *testing.T) {
 			t.Errorf("server h2=%v: negotiated %s, want %s", serverH2, resp.Proto, want)
 		}
 		srv.Close()
+	}
+}
+
+// TestEnvOverrideBatchMaxItemsInvalid verifies WHOIS_BATCH_MAX_ITEMS is
+// handled like the other integer variables: an invalid value keeps the current
+// setting and is logged instead of being dropped without a word.
+func TestEnvOverrideBatchMaxItemsInvalid(t *testing.T) {
+	logs := captureLogs(t)
+	t.Setenv("WHOIS_BATCH_MAX_ITEMS", "ten")
+	var cfg Config
+	cfg.Batch.MaxItems = 10
+	if err := overrideConfigWithEnv(&cfg); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Batch.MaxItems != 10 {
+		t.Errorf("invalid WHOIS_BATCH_MAX_ITEMS must keep the current value, got %d", cfg.Batch.MaxItems)
+	}
+	if !strings.Contains(logs.String(), "env=WHOIS_BATCH_MAX_ITEMS") {
+		t.Errorf("expected a warning naming WHOIS_BATCH_MAX_ITEMS, logs:\n%s", logs.String())
+	}
+}
+
+// TestParseConfigRejectsEmptyAuthKeyEntries covers auth.keys lists whose
+// entries are null: the decoder drops them, so without this check the list
+// decodes as empty and the service starts without authentication.
+func TestParseConfigRejectsEmptyAuthKeyEntries(t *testing.T) {
+	for name, tc := range map[string]struct{ data, ext string }{
+		"yaml null":          {"auth:\n  keys: [null]\n", ".yaml"},
+		"yaml blank item":    {"auth:\n  keys:\n    -\n", ".yaml"},
+		"yaml blank between": {"auth:\n  keys:\n    - \"k1-secret\"\n    -\n", ".yaml"},
+		"json null":          {`{"auth": {"keys": [null]}}`, ".json"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := parseConfig([]byte(tc.data), tc.ext)
+			if err == nil || !strings.Contains(err.Error(), "auth.keys[") {
+				t.Fatalf("expected an auth.keys error, got %v", err)
+			}
+		})
+	}
+
+	// An explicitly empty list still means "no authentication".
+	for _, data := range []string{"auth:\n  keys: []\n", "auth:\n  keys:\n"} {
+		cfg, err := parseConfig([]byte(data), ".yaml")
+		if err != nil || len(cfg.Auth.Keys) != 0 {
+			t.Errorf("%q: got keys=%v err=%v, want an empty list", data, cfg.Auth.Keys, err)
+		}
+	}
+}
+
+// TestParseConfigRejectsSecondYAMLDocument verifies settings in a second YAML
+// document are refused rather than ignored: only the first is read, so an
+// auth section placed after "---" would leave the service open.
+func TestParseConfigRejectsSecondYAMLDocument(t *testing.T) {
+	_, err := parseConfig([]byte("server:\n  port: 8043\n---\nauth:\n  keys: [\"k1-secret\"]\n"), ".yaml")
+	if err == nil || !strings.Contains(err.Error(), "more than one YAML document") {
+		t.Fatalf("expected a multiple-document error, got %v", err)
+	}
+
+	for name, data := range map[string]string{
+		"leading separator":  "---\nserver:\n  port: 8043\n",
+		"trailing separator": "server:\n  port: 8043\n---\n",
+		"document end":       "server:\n  port: 8043\n...\n",
+		"comment only after": "server:\n  port: 8043\n---\n# nothing here\n",
+	} {
+		cfg, err := parseConfig([]byte(data), ".yaml")
+		if err != nil || cfg.Server.Port != 8043 {
+			t.Errorf("%s: got port=%d err=%v", name, cfg.Server.Port, err)
+		}
+	}
+}
+
+// TestValidateProxyURLHidesCredentials verifies a rejected proxy.server never
+// appears in the error, which goes to the startup log: the URL may carry a
+// username and password.
+func TestValidateProxyURLHidesCredentials(t *testing.T) {
+	for _, server := range []string{
+		"ftp://alice:s3cr3t-pw@proxy.example:2121",
+		"http://alice:s3cr3t-pw@proxy.example:notaport",
+		"http://alice:s3cr3t-pw@[::1",
+		"http://alice:s3cr3t-pw@",
+	} {
+		var cfg Config
+		applyDefaults(&cfg)
+		cfg.Proxy.Server = server
+		err := validateConfig(&cfg)
+		if err == nil {
+			t.Errorf("%q: expected an error", server)
+			continue
+		}
+		if msg := err.Error(); strings.Contains(msg, "s3cr3t-pw") || strings.Contains(msg, "alice") {
+			t.Errorf("error leaks proxy credentials: %s", msg)
+		}
+	}
+}
+
+// TestHttpClientTLSHandshakeTimeout verifies the upstream client bounds the
+// TLS handshake; without it a server that never answers the ClientHello holds
+// the connection after the request has timed out.
+func TestHttpClientTLSHandshakeTimeout(t *testing.T) {
+	tr, ok := HttpClient.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("HttpClient.Transport is %T, want *http.Transport", HttpClient.Transport)
+	}
+	if tr.TLSHandshakeTimeout != TLSHandshakeTimeout || TLSHandshakeTimeout <= 0 {
+		t.Errorf("TLSHandshakeTimeout = %v, want %v", tr.TLSHandshakeTimeout, TLSHandshakeTimeout)
 	}
 }

@@ -5,7 +5,9 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -32,6 +34,13 @@ type discardLogger struct{}
 func (l *discardLogger) Printf(ctx context.Context, format string, v ...any) {
 	// Discard all log messages
 }
+
+// TLSHandshakeTimeout bounds the TLS handshake with an RDAP server or proxy.
+// The request timeout alone does not: net/http keeps a connection attempt
+// going after the request that started it has given up, so a server that
+// accepts the connection but never completes the handshake would hold a
+// socket and a goroutine indefinitely.
+const TLSHandshakeTimeout = 10 * time.Second
 
 var (
 	// Version information - read from build info (Go 1.18+)
@@ -65,6 +74,7 @@ var (
 				KeepAlive: 30 * time.Second,
 				Control:   netguard.Control,
 			}).DialContext,
+			TLSHandshakeTimeout: TLSHandshakeTimeout,
 			MaxIdleConns:        100,
 			MaxIdleConnsPerHost: 10,
 			IdleConnTimeout:     90 * time.Second,
@@ -527,18 +537,25 @@ func validateListenAddr(s string) error {
 
 // validateProxyURL checks that s is an absolute URL with a host and a scheme
 // http.Transport's Proxy function supports.
+//
+// Errors never include the URL: it may carry credentials (user:password@),
+// and the error ends up in the startup log.
 func validateProxyURL(s string) error {
 	u, err := url.Parse(s)
 	if err != nil {
-		return fmt.Errorf("invalid URL %q: %w", s, err)
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			err = urlErr.Err
+		}
+		return fmt.Errorf("invalid URL: %w", err)
 	}
 	switch u.Scheme {
 	case "http", "https", "socks5", "socks5h":
 	default:
-		return fmt.Errorf("unsupported scheme %q in %q (use http, https, socks5 or socks5h)", u.Scheme, s)
+		return fmt.Errorf("unsupported scheme %q (use http, https, socks5 or socks5h)", u.Scheme)
 	}
 	if u.Host == "" {
-		return fmt.Errorf("missing host in %q", s)
+		return errors.New("missing host")
 	}
 	return nil
 }
@@ -678,6 +695,9 @@ func parseConfig(data []byte, ext string) (Config, error) {
 	if err := detectLegacyKeys(raw); err != nil {
 		return config, err
 	}
+	if err := checkAuthKeyEntries(raw); err != nil {
+		return config, err
+	}
 
 	// Second pass: strict decode, so typos and unknown keys fail loudly
 	// instead of being silently ignored.
@@ -688,6 +708,23 @@ func parseConfig(data []byte, ext string) (Config, error) {
 		if err := decoder.Decode(&config); err != nil {
 			return config, fmt.Errorf("failed to decode YAML configuration: %w", err)
 		}
+		// Only the first document is ever read, so settings in a second one
+		// (after "---") would be dropped without a word — auth.keys among
+		// them, leaving the service open. Empty documents, such as a
+		// trailing "---", are harmless and allowed.
+		for {
+			var next any
+			err := decoder.Decode(&next)
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if err != nil {
+				return config, fmt.Errorf("failed to decode YAML configuration: %w", err)
+			}
+			if next != nil {
+				return config, errors.New("failed to decode YAML configuration: the file holds more than one YAML document; put every setting in a single document")
+			}
+		}
 	case ".json":
 		decoder := json.NewDecoder(bytes.NewReader(data))
 		decoder.DisallowUnknownFields()
@@ -696,6 +733,27 @@ func parseConfig(data []byte, ext string) (Config, error) {
 		}
 	}
 	return config, nil
+}
+
+// checkAuthKeyEntries rejects null entries in auth.keys, such as "keys:
+// [null]" or a list item left blank ("- " with nothing after it). The decoder
+// drops them, so a list meant to hold a key would decode as empty and the
+// service would start without authentication.
+func checkAuthKeyEntries(raw map[string]any) error {
+	auth, ok := raw["auth"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	keys, ok := auth["keys"].([]any)
+	if !ok {
+		return nil
+	}
+	for i, entry := range keys {
+		if entry == nil {
+			return fmt.Errorf("auth.keys[%d] is empty; remove the entry or give it a key", i)
+		}
+	}
+	return nil
 }
 
 // parseBoolEnv interprets a boolean environment variable. "true"/"1" mean true
@@ -832,9 +890,7 @@ func overrideConfigWithEnv(config *Config) error {
 		config.Batch.Enabled = parseBoolEnv("WHOIS_BATCH_ENABLED", batchEnabled, config.Batch.Enabled)
 	}
 	if batchMaxItems := os.Getenv("WHOIS_BATCH_MAX_ITEMS"); batchMaxItems != "" {
-		if maxItems, err := strconv.Atoi(batchMaxItems); err == nil {
-			config.Batch.MaxItems = maxItems
-		}
+		config.Batch.MaxItems = parseIntEnv("WHOIS_BATCH_MAX_ITEMS", batchMaxItems, config.Batch.MaxItems)
 	}
 
 	if logLevel := os.Getenv("WHOIS_LOG_LEVEL"); logLevel != "" {

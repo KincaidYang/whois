@@ -37,6 +37,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nothing unless every TLD in the root zone has a record.
 
 ### Fixed
+- A configuration that was meant to set API keys but decoded with none no
+  longer starts the service without authentication. `auth.keys` entries that
+  are empty (`keys: [null]`, or a list item left blank) used to be dropped,
+  and a YAML file with a second document (after `---`) had everything in that
+  document ignored, `auth` included; in both cases the service started open,
+  with only the usual "no API key authentication configured" warning. Both
+  are now startup errors. An explicitly empty list (`keys: []`) still means
+  no authentication, and an empty trailing `---` is still accepted.
+- An invalid `proxy.server` is reported without echoing the URL, which could
+  carry the proxy's username and password into the startup log.
+- RDAP queries now give up on a TLS handshake after 10 seconds, directly and
+  through a proxy. Before, a server that accepted the connection but never
+  completed the handshake kept the connection and a goroutine open after the
+  query had timed out. Proxy connections also get the 10-second dial timeout
+  direct queries already had.
+- An invalid `WHOIS_BATCH_MAX_ITEMS` is logged and the configured value kept,
+  like the other integer variables; it used to be ignored without a word,
+  and surrounding whitespace made a valid number count as invalid.
 - `.sn` domain lookups return the registry's data again. IANA's bootstrap
   lists `https://rdap.nic.sn/whois43/`, a gateway that returns WHOIS text
   wrapped in JSON rather than an RDAP object, so `.sn` queries came back empty
