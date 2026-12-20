@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 )
@@ -24,6 +25,19 @@ func GetFromCache(ctx context.Context, cache Cache, key string) (CacheResult, er
 }
 
 // SetToCache stores data in cache with expiration (uses unified cache manager)
+// DeleteFromCache removes key from cache, if the cache supports deletes (all
+// of this service's do). A failure is logged, not returned: the callers drop
+// an entry that has become wrong, and can do nothing more if that fails.
+func DeleteFromCache(ctx context.Context, cache Cache, key string) {
+	del, ok := cache.(deleter)
+	if !ok {
+		return
+	}
+	if err := del.Del(ctx, key); err != nil {
+		slog.WarnContext(ctx, "cache delete error", "key", key, "err", err)
+	}
+}
+
 func SetToCache(ctx context.Context, cache Cache, key string, data any, expiration time.Duration) error {
 	var dataStr string
 

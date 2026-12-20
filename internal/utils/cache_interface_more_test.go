@@ -542,3 +542,91 @@ func TestFallbackCacheClose(t *testing.T) {
 		t.Errorf("closed counts = %d/%d, want 1/1", primary.closed, fallback.closed)
 	}
 }
+
+// TestFallbackCacheDel verifies a delete reaches both caches when primary is
+// up, and when it is down still hides the key at once (it is read from
+// fallback, where it is gone) and is carried to primary on recovery.
+func TestFallbackCacheDel(t *testing.T) {
+	ctx := context.Background()
+
+	primary := &stubCache{healthy: true, data: map[string]string{"k": "v"}}
+	fallback := &stubCache{healthy: true, data: map[string]string{"k": "v"}}
+	fc := NewFallbackCache(primary, fallback)
+	if err := fc.Del(ctx, "k"); err != nil {
+		t.Fatalf("Del: %v", err)
+	}
+	if _, ok := primary.data["k"]; ok {
+		t.Error("primary still holds the deleted key")
+	}
+	if _, ok := fallback.data["k"]; ok {
+		t.Error("fallback still holds the deleted key")
+	}
+
+	// Primary down: the delete is tracked as dirty.
+	primary = &stubCache{healthy: false, data: map[string]string{"k": "v"}}
+	fallback = &stubCache{healthy: true, data: map[string]string{"k": "v"}}
+	fc = NewFallbackCache(primary, fallback)
+	if err := fc.Del(ctx, "k"); err != nil {
+		t.Fatalf("Del during outage: %v", err)
+	}
+	primary.healthy = true
+	if r, _ := fc.Get(ctx, "k"); r.Found {
+		t.Errorf("Get after recovery = %+v, want the deleted key to stay gone", r)
+	}
+	if _, ok := primary.data["k"]; ok {
+		t.Error("recovery did not purge the key from primary")
+	}
+
+	// Primary up but its DEL fails: reported, and still kept from shadowing.
+	primary = &stubCache{healthy: true, data: map[string]string{"k": "v"}, delErr: errors.New("boom")}
+	fallback = &stubCache{healthy: true, data: map[string]string{"k": "v"}}
+	fc = NewFallbackCache(primary, fallback)
+	if err := fc.Del(ctx, "k"); err == nil {
+		t.Error("Del with a failing primary: want the error reported")
+	}
+	if r, _ := fc.Get(ctx, "k"); r.Found {
+		t.Errorf("Get after a failed primary DEL = %+v, want a miss", r)
+	}
+}
+
+// TestMemoryCacheDel verifies Del removes present keys, ignores absent ones
+// and gives the entry's bytes back to the budget.
+func TestMemoryCacheDel(t *testing.T) {
+	ctx := context.Background()
+	mc := NewMemoryCache(10, time.Minute, 0)
+	defer func() { _ = mc.Close() }()
+	_ = mc.Set(ctx, "a", "1", time.Minute)
+	_ = mc.Set(ctx, "b", "2", time.Minute)
+	if err := mc.Del(ctx, "a", "missing"); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := mc.Get(ctx, "a"); r.Found {
+		t.Error("a still cached after Del")
+	}
+	if r, _ := mc.Get(ctx, "b"); !r.Found {
+		t.Error("b was removed by a Del of other keys")
+	}
+	if mc.curBytes != entrySize("b", "2") {
+		t.Errorf("curBytes = %d, want only b's %d", mc.curBytes, entrySize("b", "2"))
+	}
+}
+
+// TestDeleteFromCache verifies the helper deletes through any cache that
+// supports it and is a no-op for one that doesn't.
+func TestDeleteFromCache(t *testing.T) {
+	ctx := context.Background()
+	s := &stubCache{healthy: true, data: map[string]string{"k": "v"}}
+	DeleteFromCache(ctx, s, "k")
+	if _, ok := s.data["k"]; ok {
+		t.Error("key not deleted")
+	}
+	s.delErr = errors.New("boom")
+	DeleteFromCache(ctx, s, "k") // logged, not returned
+	DeleteFromCache(ctx, noDelCache{}, "k")
+}
+
+type noDelCache struct{}
+
+func (noDelCache) Get(context.Context, string) (CacheResult, error)         { return CacheResult{}, nil }
+func (noDelCache) Set(context.Context, string, string, time.Duration) error { return nil }
+func (noDelCache) IsHealthy() bool                                          { return true }

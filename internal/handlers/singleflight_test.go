@@ -730,3 +730,56 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+// TestRefreshDropsSupersededEntry covers ?refresh with negative caching off
+// (negativeExpiration: -1): a stable not-found or denied answer, or an
+// unverified reply that isn't cached, must remove the old cached result,
+// or the next plain query serves it again. A transient failure must not.
+func TestRefreshDropsSupersededEntry(t *testing.T) {
+	oldCache, oldNeg, oldLimiter := config.CacheManager, config.NegativeCacheExpiration, config.UpstreamLimiter
+	t.Cleanup(func() {
+		config.CacheManager, config.NegativeCacheExpiration, config.UpstreamLimiter = oldCache, oldNeg, oldLimiter
+	})
+	mc := utils.NewMemoryCache(10, time.Minute, 0)
+	t.Cleanup(func() { _ = mc.Close() })
+	config.CacheManager = mc
+	config.NegativeCacheExpiration = -1
+	config.UpstreamLimiter = make(chan struct{}, 4)
+
+	ctx := context.Background()
+	cases := []struct {
+		name     string
+		outcome  queryOutcome
+		err      error
+		wantKept bool
+	}{
+		{name: "not found", err: utils.ErrResourceNotFound},
+		{name: "denied", err: utils.ErrQueryDenied},
+		{name: "unverified reply", outcome: queryOutcome{body: "other", ttl: -1}},
+		{name: "transient failure", err: errors.New("connection reset"), wantKept: true},
+	}
+	for _, tc := range cases {
+		key := "whois:refreshdrop:" + tc.name
+		if err := mc.Set(ctx, key, `{"old":true}`, time.Hour); err != nil {
+			t.Fatal(err)
+		}
+		_, _ = dedupedQuery(ctx, key, true, func(context.Context) (queryOutcome, error) {
+			return tc.outcome, tc.err
+		})
+		r, _ := mc.Get(ctx, key)
+		if r.Found != tc.wantKept {
+			t.Errorf("%s: old entry kept = %v, want %v", tc.name, r.Found, tc.wantKept)
+		}
+	}
+
+	// Without ?refresh the same not-found answer has nothing to supersede
+	// and must not touch the cache.
+	key := "whois:refreshdrop:plain"
+	_ = mc.Set(ctx, key, `{"old":true}`, time.Hour)
+	_, _ = dedupedQuery(ctx, key, false, func(context.Context) (queryOutcome, error) {
+		return queryOutcome{}, utils.ErrResourceNotFound
+	})
+	if r, _ := mc.Get(ctx, key); !r.Found {
+		t.Error("a plain (non-refresh) query deleted the entry")
+	}
+}

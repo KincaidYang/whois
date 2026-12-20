@@ -52,6 +52,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   never fire: an instance that had never refreshed successfully has no
   `result="success"` series, and comparing a missing series with `== 0`
   yields nothing. It now uses `unless`, per instance.
+- With negative caching off (`cache.negativeExpiration: -1`), a `?refresh=1`
+  that finds the resource gone (404), denied (403), or gets an unverified
+  WHOIS reply now removes the previously cached result. It used to stay, so
+  the next plain query served the old 200 again. Transient upstream failures
+  still leave the cached result alone.
+- `?refresh=1` responses carry `Cache-Control: no-store`. They had the
+  result's `max-age`, so a browser could keep the refresh URL and answer the
+  next forced refresh itself.
+- With authentication on, every response behind a key defaults to
+  `Cache-Control: private, no-store`: `/info`, `/metrics`, `/openapi.json`,
+  errors and 401/429 had no `Cache-Control`, so a shared cache could serve
+  them to callers without the key. Cacheable results keep their private
+  `max-age`.
+- A cached `?raw=1` answer is served as `text/plain` like the live one. The
+  type was guessed from the body's first byte, so WHOIS text starting with
+  `{` turned into `application/json` on a cache hit.
+- The query endpoints and `/health`, `/ready`, `/info`, `/metrics` and
+  `/openapi.json` answer other methods than GET and HEAD with 405 and an
+  `Allow` header; `DELETE /example.com` used to run the query. HEAD now gets
+  the same `ETag` and `If-None-Match` handling as GET.
 - A configuration that was meant to set API keys but decoded with none no
   longer starts the service without authentication. `auth.keys` entries that
   are empty (`keys: [null]`, or a list item left blank) used to be dropped,

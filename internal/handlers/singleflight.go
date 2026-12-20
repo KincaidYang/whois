@@ -301,7 +301,19 @@ func (f *flight) commit(ctx context.Context, cacheKey string, outcome queryOutco
 	case superseded:
 	case err != nil:
 		utils.CacheNegativeResult(ctx, config.CacheManager, cacheKey, err, config.NegativeCacheExpiration)
+		if f.refresh && config.NegativeCacheExpiration <= 0 && utils.IsStableNegative(err) {
+			// The registry no longer has (or now refuses) what the cache
+			// holds, and with negative caching off no marker replaces it:
+			// drop it, or the next plain query serves the old answer again.
+			// A transient failure leaves the old entry alone.
+			utils.DeleteFromCache(ctx, config.CacheManager, cacheKey)
+		}
 	case outcome.cacheTTL() <= 0:
+		if f.refresh {
+			// This answer isn't to be cached (an unverified WHOIS reply with
+			// negative caching off), but it supersedes the cached one.
+			utils.DeleteFromCache(ctx, config.CacheManager, cacheKey)
+		}
 	default:
 		if err := utils.SetToCache(ctx, config.CacheManager, cacheKey, outcome.body, outcome.cacheTTL()); err != nil {
 			slog.WarnContext(ctx, "cache write error", "key", cacheKey, "err", err)

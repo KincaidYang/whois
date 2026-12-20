@@ -45,11 +45,19 @@ const (
 	cacheFailed                     // the cache backend failed; an error response has been written
 )
 
+// Content types of query responses: JSON for every result except ?raw WHOIS
+// text.
+const (
+	contentTypeJSON = "application/json"
+	contentTypeText = "text/plain; charset=utf-8"
+)
+
 // serveFromCache answers a request from the cached entry for key when there is
-// one. A refresh query skips the lookup entirely: it asked for a forced
-// upstream fetch. Anything other than cacheMiss means the response is already
-// written and the handler is done.
-func serveFromCache(ctx context.Context, w http.ResponseWriter, key string, refresh bool) cacheOutcome {
+// one, typed as ctype (the type the same query answers with upstream). A
+// refresh query skips the lookup entirely: it asked for a forced upstream
+// fetch. Anything other than cacheMiss means the response is already written
+// and the handler is done.
+func serveFromCache(ctx context.Context, w http.ResponseWriter, key, ctype string, refresh bool) cacheOutcome {
 	if refresh {
 		return cacheMiss
 	}
@@ -78,26 +86,25 @@ func serveFromCache(ctx context.Context, w http.ResponseWriter, key string, refr
 		maxAge = time.Until(result.ExpiresAt)
 	}
 	setCacheControl(w, maxAge)
-	utils.HandleCacheResponse(w, result.Data, contentType(result.Data))
+	utils.HandleCacheResponse(w, result.Data, ctype)
 	return cacheServed
 }
 
 // writeUpstreamResult writes a result that came from an upstream query rather
 // than from the cache. It just started its full TTL, so the full
 // config.CacheExpiration is the correct max-age, not an approximation.
+//
+// A refresh response is never stored by the client: a browser keeping the
+// ?refresh=1 URL would answer the next forced refresh itself, without
+// reaching this server. The refreshed result is in the server's cache, where
+// the plain URL picks it up.
 func writeUpstreamResult(w http.ResponseWriter, outcome queryOutcome, refresh bool) {
 	w.Header().Set("X-Cache", missLabel(refresh))
-	setCacheControl(w, outcome.cacheTTL())
+	if refresh {
+		w.Header().Set("Cache-Control", "no-store")
+	} else {
+		setCacheControl(w, outcome.cacheTTL())
+	}
 	w.Header().Set("Content-Type", outcome.contentType)
 	_, _ = fmt.Fprint(w, outcome.body)
-}
-
-// contentType reports how a cached body should be typed. Only ?raw responses
-// are not JSON, and they are stored under their own key namespace, so the
-// first byte tells the two apart.
-func contentType(data string) string {
-	if len(data) == 0 || data[0] != '{' {
-		return "text/plain; charset=utf-8"
-	}
-	return "application/json"
 }

@@ -114,6 +114,12 @@ func withAuth(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		// Nothing behind a key may be stored by a shared cache: one serving
+		// it to another caller would skip the key check and the rate limit.
+		// The API key travels in a custom header, which (unlike
+		// Authorization) gives no such protection by itself. Responses
+		// meant to be cached replace this with their own private max-age.
+		w.Header().Set("Cache-Control", "private, no-store")
 		client := requestClient(r)
 		if client == nil {
 			utils.WriteUnauthorized(w)
@@ -362,18 +368,18 @@ func shutdownMetricsServer(ctx context.Context, srv *http.Server) {
 // registerRoutes attaches all endpoints to mux.
 func registerRoutes(mux *http.ServeMux) {
 	// Health check endpoints
-	mux.HandleFunc("/health", handlers.HandleHealth)
-	mux.HandleFunc("/ready", handlers.HandleReady)
-	mux.HandleFunc("/info", handlers.HandleInfo)
+	mux.HandleFunc("/health", getOnly(handlers.HandleHealth))
+	mux.HandleFunc("/ready", getOnly(handlers.HandleReady))
+	mux.HandleFunc("/info", getOnly(handlers.HandleInfo))
 
 	// Prometheus metrics endpoint, unless server.metricsAddr moves it to its
 	// own listener (newMetricsServer).
 	if config.MetricsAddr == "" {
-		mux.Handle("/metrics", promhttp.Handler())
+		mux.HandleFunc("/metrics", getOnly(promhttp.Handler().ServeHTTP))
 	}
 
 	// OpenAPI 3.1 service description
-	mux.HandleFunc("/openapi.json", handlers.HandleOpenAPI)
+	mux.HandleFunc("/openapi.json", getOnly(handlers.HandleOpenAPI))
 
 	// MCP Streamable HTTP endpoint. Cap the body like /batch does: the go-sdk
 	// transport reads the whole request into memory, so an unbounded POST would
@@ -385,12 +391,26 @@ func registerRoutes(mux *http.ServeMux) {
 
 	// RFC 9082-style typed query paths. The ip path uses a rest wildcard so
 	// CIDR prefixes ("/ip/192.0.2.0/24") keep their slash.
-	mux.HandleFunc("/domain/{resource}", typedHandler(utils.KindDomain))
-	mux.HandleFunc("/ip/{resource...}", typedHandler(utils.KindIP))
-	mux.HandleFunc("/autnum/{resource}", typedHandler(utils.KindASN))
+	mux.HandleFunc("/domain/{resource}", getOnly(typedHandler(utils.KindDomain)))
+	mux.HandleFunc("/ip/{resource...}", getOnly(typedHandler(utils.KindIP)))
+	mux.HandleFunc("/autnum/{resource}", getOnly(typedHandler(utils.KindASN)))
 
 	// Main query handler (auto-detects the resource type)
-	mux.HandleFunc("/", handler)
+	mux.HandleFunc("/", getOnly(handler))
+}
+
+// getOnly answers any method but GET and HEAD with 405 and an Allow header,
+// for the endpoints that only read: a DELETE or PUT used to run the query
+// all the same. CORS preflights (OPTIONS) are answered by withCORS before
+// reaching any route.
+func getOnly(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			utils.WriteMethodNotAllowed(w, "GET, HEAD")
+			return
+		}
+		next(w, r)
+	}
 }
 
 // handler serves the root path, auto-detecting whether the resource is a
@@ -488,10 +508,11 @@ func serve(w http.ResponseWriter, r *http.Request, resource, want string) {
 
 	cacheKeyPrefix := handlers.CacheKeyPrefix
 
-	// GET responses are buffered so a 200 gets an ETag and an If-None-Match
-	// revalidation can be answered with 304 instead of the full body.
+	// GET and HEAD responses are buffered so a 200 gets an ETag and an
+	// If-None-Match revalidation can be answered with 304 instead of the full
+	// body. (For HEAD, net/http drops the body itself.)
 	var cw *utils.ConditionalWriter
-	if r.Method == http.MethodGet {
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
 		cw = utils.NewConditionalWriter(w, r.Header.Get("If-None-Match"))
 		w = cw
 	}

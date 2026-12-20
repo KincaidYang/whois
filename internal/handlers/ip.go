@@ -19,7 +19,7 @@ import (
 func HandleIP(ctx context.Context, w http.ResponseWriter, resource string, cacheKeyPrefix string, refresh bool) {
 	// Check cache first before doing any lookups
 	key := fmt.Sprintf("%s%s", cacheKeyPrefix, resource)
-	if serveFromCache(ctx, w, key, refresh) != cacheMiss {
+	if serveFromCache(ctx, w, key, contentTypeJSON, refresh) != cacheMiss {
 		return
 	}
 
@@ -58,7 +58,7 @@ func HandleIP(ctx context.Context, w http.ResponseWriter, resource string, cache
 			return queryOutcome{}, err
 		}
 
-		return queryOutcome{body: string(resultBytes), contentType: "application/json"}, nil
+		return queryOutcome{body: string(resultBytes), contentType: contentTypeJSON}, nil
 	})
 	if err != nil {
 		utils.HandleQueryError(ctx, w, err)

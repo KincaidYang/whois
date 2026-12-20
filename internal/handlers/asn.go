@@ -33,7 +33,7 @@ func HandleASN(ctx context.Context, w http.ResponseWriter, resource string, cach
 
 	// Check cache first before doing any lookups
 	key := fmt.Sprintf("%s%s", cacheKeyPrefix, asn)
-	if serveFromCache(ctx, w, key, refresh) != cacheMiss {
+	if serveFromCache(ctx, w, key, contentTypeJSON, refresh) != cacheMiss {
 		return
 	}
 
@@ -65,7 +65,7 @@ func HandleASN(ctx context.Context, w http.ResponseWriter, resource string, cach
 			return queryOutcome{}, err
 		}
 
-		return queryOutcome{body: string(resultBytes), contentType: "application/json"}, nil
+		return queryOutcome{body: string(resultBytes), contentType: contentTypeJSON}, nil
 	})
 	if err != nil {
 		utils.HandleQueryError(ctx, w, err)

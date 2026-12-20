@@ -34,6 +34,13 @@ func negativeKindForError(err error) (kind string, ok bool) {
 	}
 }
 
+// IsStableNegative reports whether err is a stable not-found or denied
+// answer from the registry, as opposed to a transient failure.
+func IsStableNegative(err error) bool {
+	_, ok := negativeKindForError(err)
+	return ok
+}
+
 // IsNegativeCacheHit reports whether cached data is a negative marker and, if
 // so, writes the corresponding HTTP error response. Callers use it on a cache
 // hit before treating the data as a real payload.
