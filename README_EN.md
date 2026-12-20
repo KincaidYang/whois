@@ -101,7 +101,7 @@ batch:
   maxItems: 10                 # maximum queries per batch request
 
 mcp:
-  localhostProtection: false   # DNS-rebinding protection for /mcp: only accept requests whose Host header is localhost. Keep false behind a reverse proxy; set true for direct localhost deployments
+  localhostProtection: false   # DNS-rebinding protection for /mcp: reject requests that arrive over loopback with a non-localhost Host header. It does not limit who can reach /mcp over the network (see docs/mcp.md). Keep false behind a reverse proxy on the same machine; set true for direct localhost deployments
 ```
 
 ### Environment Variables

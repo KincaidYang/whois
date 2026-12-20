@@ -103,10 +103,17 @@ claude mcp add --transport http whois https://your-instance/mcp \
 
 ## Notes for operators
 
-- `mcp.localhostProtection` enables DNS-rebinding protection: `/mcp` then only
-  accepts requests whose `Host` header is localhost. Keep it `false` behind a
-  reverse proxy (the public hostname would be rejected); set it `true` when
-  the server is reached directly on localhost.
+- `mcp.localhostProtection` enables DNS-rebinding protection: a request that
+  reaches `/mcp` over a loopback connection (`127.0.0.1` or `::1`) with a
+  `Host` header other than localhost is rejected. This stops a web page in a
+  browser on the same machine from reaching the server through a rebound DNS
+  name. It does **not** restrict who can reach `/mcp` over the network:
+  requests arriving on any other interface are not checked, and the server
+  listens on all interfaces. To keep `/mcp` to one machine, publish the port
+  on loopback only (e.g. `docker run -p 127.0.0.1:8043:8043`) or firewall it;
+  to admit only known callers, set `auth.keys`. Keep it `false` behind a
+  reverse proxy on the same machine, whose requests arrive over loopback with
+  the public hostname and would be rejected.
 - MCP calls share the same concurrency limiter, request timeout, cache and
   rate-limit accounting as plain HTTP queries.
 - Both tools are annotated read-only, so clients that gate acting tools behind

@@ -166,11 +166,15 @@ this gauge is the only thing that will tell you the data has stopped moving.
   for: 1h
 
 # Refreshes are being attempted and none is succeeding. Silent on an instance
-# with refresh disabled, which attempts nothing.
+# with refresh disabled, which attempts nothing. `unless` rather than
+# `== 0`: an instance that has never refreshed successfully has no
+# result="success" series at all, and comparing a missing series yields
+# nothing, so the alert would never fire. Grouped per instance so one
+# healthy instance doesn't hide a failing one.
 - alert: WhoisBootstrapNeverSucceeds
   expr: |
-    sum(rate(whois_bootstrap_refresh_total[6h])) > 0
-      and sum(rate(whois_bootstrap_refresh_total{result="success"}[6h])) == 0
+    sum by (job, instance) (rate(whois_bootstrap_refresh_total[6h])) > 0
+      unless sum by (job, instance) (rate(whois_bootstrap_refresh_total{result="success"}[6h])) > 0
   for: 1h
 
 # The cache backend is failing, so every request is going upstream.

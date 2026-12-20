@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `bad_response`; see `docs/metrics.md`.
 
 ### Changed
+- The MCP Registry publish workflow uses `mcp-publisher` v1.8.41 (was
+  v1.8.1), with `--skip-existing` so a rerun after a successful publish
+  doesn't fail.
 - A failed upstream query is now logged once as `upstream query failed`, with
   the registry's host, protocol, TLD and reason. Before, no failure log had the
   host in a field of its own. This replaces the `upstream registry rate limit`
@@ -37,6 +40,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nothing unless every TLD in the root zone has a record.
 
 ### Fixed
+- `docs/mcp.md` and the README describe what `mcp.localhostProtection`
+  actually does: it rejects requests that reach `/mcp` over loopback with a
+  non-localhost `Host` header (DNS rebinding from a local browser). It never
+  limited who can reach `/mcp` over the network, as the old wording
+  suggested; the docs now say how to do that.
+- The OpenAPI document declares that `/health` and `/ready` need no
+  credential. With authentication enforced it dropped the anonymous option
+  everywhere, so the two probes looked as if they required a key.
+- The `WhoisBootstrapNeverSucceeds` example alert in `docs/metrics.md` could
+  never fire: an instance that had never refreshed successfully has no
+  `result="success"` series, and comparing a missing series with `== 0`
+  yields nothing. It now uses `unless`, per instance.
 - A configuration that was meant to set API keys but decoded with none no
   longer starts the service without authentication. `auth.keys` entries that
   are empty (`keys: [null]`, or a list item left blank) used to be dropped,

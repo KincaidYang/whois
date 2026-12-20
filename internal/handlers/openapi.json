@@ -440,6 +440,7 @@
     },
     "/health": {
       "get": {
+        "security": [],
         "operationId": "health",
         "summary": "Liveness probe",
         "responses": {
@@ -459,6 +460,7 @@
     },
     "/ready": {
       "get": {
+        "security": [],
         "operationId": "ready",
         "summary": "Readiness probe",
         "responses": {
