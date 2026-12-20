@@ -2,94 +2,90 @@ package main
 
 import (
 	"context"
-	"net"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 )
 
-// TestQueryIANA verifies how one IANA record is read: the whois: field is the
-// server, and a record whose whois: field is empty means the registry has no
-// WHOIS server — an answer, not a failure, so those TLDs are simply left out
-// of the table. A response that is not a complete record is an error, because
-// reading it as "no server" would delete a live entry.
-func TestQueryIANA(t *testing.T) {
-	for name, tc := range map[string]struct {
-		response string
-		want     string
-		wantErr  bool
-	}{
-		"server":            {response: "domain:       CN\nwhois:        whois.cnnic.cn\nsource:       IANA\n", want: "whois.cnnic.cn"},
-		"empty whois field": {response: "domain:       SAFETY\nwhois:        \nsource:       IANA\n"},
-		"no whois field":    {response: "domain:       AQ\nstatus:       ACTIVE\nsource:       IANA\n"},
-		"unknown TLD":       {response: "% This query returned 0 objects.\n"},
-		"uppercase server":  {response: "domain:       EXAMPLE\nwhois:        WHOIS.NIC.EXAMPLE\nsource:       IANA\n", want: "whois.nic.example"},
-		"empty response":    {response: "", wantErr: true},
-		"truncated banner":  {response: "% IANA WHOIS server\n", wantErr: true},
-		// The dangerous one: enough of the record arrived to look like an
-		// answer, but it ended before the whois: field it would have carried.
-		"truncated record": {response: "domain:       CN\norganisation: CNNIC\n", wantErr: true},
-	} {
-		t.Run(name, func(t *testing.T) {
-			addr, gotQuery := fakeWhoisServer(t, tc.response)
-
-			got, err := queryIANA(context.Background(), addr, "example")
-			if tc.wantErr {
-				if err == nil {
-					t.Fatalf("expected an error, got server %q", got)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("queryIANA: %v", err)
-			}
-			if got != tc.want {
-				t.Errorf("server = %q, want %q", got, tc.want)
-			}
-			if q := strings.TrimSpace(<-gotQuery); q != "example" {
-				t.Errorf("query sent = %q, want %q", q, "example")
-			}
-		})
+// tldDataFixture builds a tlds.json body from name → whois_server pairs; a nil
+// value is written as JSON null, the way IANA marks a TLD without WHOIS.
+func tldDataFixture(t *testing.T, version int, servers map[string]*string) []byte {
+	t.Helper()
+	type domain struct {
+		Name        string  `json:"name"`
+		Status      string  `json:"status"`
+		WhoisServer *string `json:"whois_server"`
 	}
-}
-
-// TestLookupWhoisServerRetries verifies a lookup that fails once is retried
-// rather than reported as "no server": a dropped connection must never delete
-// a live entry from the table.
-func TestLookupWhoisServerRetries(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	doc := struct {
+		Meta    map[string]any `json:"meta"`
+		Domains []domain       `json:"domains"`
+	}{Meta: map[string]any{"specversion": version, "source": "https://www.iana.org/domains/root/db"}}
+	for name, server := range servers {
+		doc.Domains = append(doc.Domains, domain{Name: name, Status: "active", WhoisServer: server})
+	}
+	b, err := json.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = listener.Close() })
+	return b
+}
 
-	go func() {
-		for attempt := 0; ; attempt++ {
-			conn, err := listener.Accept()
-			if err != nil {
-				return
-			}
-			if attempt == 0 {
-				// First attempt: hang up without answering.
-				_ = conn.Close()
-				continue
-			}
-			buf := make([]byte, 256)
-			_, _ = conn.Read(buf) // drain the query so the close is graceful
-			_, _ = conn.Write([]byte("domain:       EXAMPLE\nwhois:        whois.nic.example\nsource:       IANA\n"))
-			_ = conn.Close()
-		}
-	}()
+func ptr(s string) *string { return &s }
 
-	got, err := lookupWhoisServer(context.Background(), listener.Addr().String(), "example")
+// TestWhoisServersFromTLDData verifies how tlds.json is read: whois_server is
+// the server, and null or empty means the registry has no WHOIS server — an
+// answer, so the TLD is left out. Retired TLDs outside the root zone are
+// ignored.
+func TestWhoisServersFromTLDData(t *testing.T) {
+	data := tldDataFixture(t, 1, map[string]*string{
+		"cn":          ptr("whois.cnnic.cn"),
+		"example":     ptr(" WHOIS.NIC.EXAMPLE "),
+		"bridgestone": nil,
+		"safety":      ptr(""),
+		"xn--fiqs8s":  ptr("cwhois.cnnic.cn"),
+		"retired":     ptr("whois.nic.retired"),
+	})
+	got, err := whoisServersFromTLDData(data, []string{"cn", "example", "bridgestone", "safety", "xn--fiqs8s"})
 	if err != nil {
-		t.Fatalf("lookupWhoisServer: %v", err)
+		t.Fatal(err)
 	}
-	if got != "whois.nic.example" {
-		t.Errorf("server = %q, want the answer from the retry", got)
+	want := map[string]string{
+		"cn":         "whois.cnnic.cn",
+		"example":    "whois.nic.example",
+		"xn--fiqs8s": "cwhois.cnnic.cn",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+// TestWhoisServersFromTLDDataRejects verifies the cases that must stop the
+// run instead of producing a table: a root-zone TLD with no record would
+// otherwise be read as "no server" and deleted, and a different format
+// version may have moved the field.
+func TestWhoisServersFromTLDDataRejects(t *testing.T) {
+	for name, tc := range map[string]struct {
+		data []byte
+		root []string
+		want string
+	}{
+		"root-zone TLD missing": {tldDataFixture(t, 1, map[string]*string{"cn": ptr("whois.cnnic.cn")}), []string{"cn", "de"}, "1 root-zone TLDs have no record"},
+		"other spec version":    {tldDataFixture(t, 2, map[string]*string{"cn": ptr("whois.cnnic.cn")}), []string{"cn"}, "specversion 2"},
+		"truncated download":    {[]byte(`{"meta": {"specversion": 1}, "domains": [{"name": "cn"`), []string{"cn"}, ""},
+		"not JSON":              {[]byte("<html>"), []string{"cn"}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := whoisServersFromTLDData(tc.data, tc.root)
+			if err == nil {
+				t.Fatalf("expected an error, got %v", got)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("err = %v, want it to mention %q", err, tc.want)
+			}
+		})
 	}
 }
 
@@ -244,33 +240,6 @@ func TestWriteDiff(t *testing.T) {
 	}
 }
 
-// fakeWhoisServer answers one connection with response and reports the query
-// it received.
-func fakeWhoisServer(t *testing.T, response string) (addr string, query <-chan string) {
-	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = listener.Close() })
-
-	received := make(chan string, 1)
-	go func() {
-		conn, err := listener.Accept()
-		if err != nil {
-			return
-		}
-		defer func() { _ = conn.Close() }()
-		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
-
-		buf := make([]byte, 256)
-		n, _ := conn.Read(buf)
-		received <- string(buf[:n])
-		_, _ = conn.Write([]byte(response))
-	}()
-	return listener.Addr().String(), received
-}
-
 // TestBuildersDoNotWrite verifies the two builders only render: a run that
 // fails partway leaves the existing tables untouched, instead of committing
 // whichever one happened to finish first. main writes the rendered files only
@@ -298,7 +267,7 @@ var TLDToWhoisServer = map[string]string{
 		}
 	}
 
-	// A cancelled context fails every fetch and every lookup, which is the
+	// A cancelled context fails every fetch, which is the
 	// same shape of failure as IANA being unreachable mid-run.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -306,8 +275,8 @@ var TLDToWhoisServer = map[string]string{
 	if _, err := buildRDAP(ctx, dir); err == nil {
 		t.Error("buildRDAP: expected an error when nothing can be fetched")
 	}
-	if _, err := buildWhois(ctx, dir, 4); err == nil {
-		t.Error("buildWhois: expected an error when nothing can be looked up")
+	if _, err := buildWhois(ctx, dir); err == nil {
+		t.Error("buildWhois: expected an error when nothing can be fetched")
 	}
 
 	for name, want := range existing {
