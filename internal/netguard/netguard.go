@@ -42,42 +42,121 @@ func SetAllowPrivateForTesting(allow bool) {
 }
 
 // metadataAddrs are cloud instance metadata endpoints outside the ranges
-// blocked() refuses wholesale. Alibaba Cloud ECS serves metadata (including
-// instance credentials) at 100.100.100.200, inside the CGNAT range left open
-// below. The other major clouds use link-local (169.254.169.254, Tencent's
+// notGlobal refuses. Alibaba Cloud ECS serves metadata (including instance
+// credentials) at 100.100.100.200, inside the CGNAT range left open below.
+// The other major clouds use link-local (169.254.169.254, Tencent's
 // 169.254.0.23) or ULA (AWS fd00:ec2::254) addresses, already covered.
 var metadataAddrs = []netip.Addr{
 	netip.MustParseAddr("100.100.100.200"),
 }
 
-// nat64WellKnown is the NAT64 Well-Known Prefix (RFC 6052), which embeds the
-// IPv4 destination in its last 32 bits.
-var nat64WellKnown = netip.MustParsePrefix("64:ff9b::/96")
+// notGlobal lists the blocks IANA's special-purpose address registries
+// (iana-ipv4-special-registry and iana-ipv6-special-registry, as published
+// on 2026-12-20) mark as not globally reachable: no public registry can be
+// at any of them. Multicast is refused separately; the IPv4-mapped block
+// (::ffff:0:0/96) is judged as the IPv4 address it maps, and the blocks that
+// embed an IPv4 address by the address they reach (see embeddedIPv4).
+var notGlobal = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),       // "this network"
+	netip.MustParsePrefix("10.0.0.0/8"),      // private use
+	netip.MustParsePrefix("127.0.0.0/8"),     // loopback
+	netip.MustParsePrefix("169.254.0.0/16"),  // link local
+	netip.MustParsePrefix("172.16.0.0/12"),   // private use
+	netip.MustParsePrefix("192.0.0.0/24"),    // IETF protocol assignments
+	netip.MustParsePrefix("192.0.2.0/24"),    // documentation (TEST-NET-1)
+	netip.MustParsePrefix("192.88.99.2/32"),  // 6a44 relay anycast
+	netip.MustParsePrefix("192.168.0.0/16"),  // private use
+	netip.MustParsePrefix("198.51.100.0/24"), // documentation (TEST-NET-2)
+	netip.MustParsePrefix("203.0.113.0/24"),  // documentation (TEST-NET-3)
+	netip.MustParsePrefix("240.0.0.0/4"),     // reserved, and the limited broadcast address
+	netip.MustParsePrefix("::/128"),          // unspecified
+	netip.MustParsePrefix("::1/128"),         // loopback
+	netip.MustParsePrefix("100::/64"),        // discard only
+	netip.MustParsePrefix("100:0:0:1::/64"),  // dummy prefix
+	netip.MustParsePrefix("2001::/23"),       // IETF protocol assignments (Teredo, benchmarking, ...)
+	netip.MustParsePrefix("2001:db8::/32"),   // documentation
+	netip.MustParsePrefix("3fff::/20"),       // documentation
+	netip.MustParsePrefix("5f00::/16"),       // SRv6 SIDs
+	netip.MustParsePrefix("fc00::/7"),        // unique local
+	netip.MustParsePrefix("fe80::/10"),       // link-local unicast
+}
+
+// globalInside lists the more specific blocks the registries mark as
+// globally reachable inside a notGlobal block, such as anycast services.
+var globalInside = []netip.Prefix{
+	netip.MustParsePrefix("192.0.0.9/32"),    // Port Control Protocol anycast
+	netip.MustParsePrefix("192.0.0.10/32"),   // TURN anycast
+	netip.MustParsePrefix("2001:1::1/128"),   // Port Control Protocol anycast
+	netip.MustParsePrefix("2001:1::2/128"),   // TURN anycast
+	netip.MustParsePrefix("2001:1::3/128"),   // DNS-SD SRP anycast
+	netip.MustParsePrefix("2001:3::/32"),     // AMT
+	netip.MustParsePrefix("2001:4:112::/48"), // AS112-v6
+	netip.MustParsePrefix("2001:20::/28"),    // ORCHIDv2
+	netip.MustParsePrefix("2001:30::/28"),    // drone remote ID (DETs)
+}
+
+// fakeIPRanges are not globally reachable either, but are deliberately
+// allowed: the fake-IP DNS modes of common proxy tools (Clash, Surge) resolve
+// every name into 100.64.0.0/10 (shared address space) or 198.18.0.0/15
+// (benchmarking), and refusing them would break such deployments outright.
+var fakeIPRanges = []netip.Prefix{
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("198.18.0.0/15"),
+}
+
+var (
+	// nat64WellKnown is the NAT64 Well-Known Prefix (RFC 6052).
+	nat64WellKnown = netip.MustParsePrefix("64:ff9b::/96")
+	// nat64LocalUse is the NAT64 local-use prefix (RFC 8215), from which an
+	// operator takes its own translation prefix.
+	nat64LocalUse = netip.MustParsePrefix("64:ff9b:1::/48")
+	// sixToFour is the 6to4 prefix (RFC 3056): 2002:a.b.c.d::/48 is the
+	// IPv6 network of the 6to4 site at IPv4 address a.b.c.d.
+	sixToFour = netip.MustParsePrefix("2002::/16")
+)
+
+// embeddedIPv4 returns the IPv4 address that traffic to a actually reaches
+// when a is in a block that embeds one. A NAT64 gateway translates
+// 64:ff9b::a.b.c.d to a.b.c.d. For the local-use prefix the address is read
+// the same way, from the last 32 bits: the layout a /96 translation prefix,
+// the usual choice, gives (a shorter one would place it elsewhere, RFC 6052
+// section 2.2). A 6to4 address is delivered to the IPv4 address in bits
+// 16-47.
+func embeddedIPv4(a netip.Addr) (netip.Addr, bool) {
+	b := a.As16()
+	switch {
+	case nat64WellKnown.Contains(a), nat64LocalUse.Contains(a):
+		return netip.AddrFrom4([4]byte(b[12:16])), true
+	case sixToFour.Contains(a):
+		return netip.AddrFrom4([4]byte(b[2:6])), true
+	}
+	return netip.Addr{}, false
+}
 
 // blocked reports whether a is an address no public registry is reachable
-// at. 100.64.0.0/10 and 198.18.0.0/15 are otherwise deliberately allowed:
-// fake-IP DNS modes of common proxy tools (Clash, Surge) resolve every name
-// into them, and blocking those would break such deployments outright.
+// at: one IANA lists as not globally reachable (except the fake-IP ranges),
+// multicast, or a cloud metadata endpoint. Addresses that embed an IPv4
+// address (IPv4-mapped, NAT64, 6to4) are judged by the IPv4 address they
+// reach, so the prefixes as such stay usable: IPv6-only hosts behind NAT64
+// reach every public IPv4 registry through them.
 func blocked(a netip.Addr) bool {
-	a = a.Unmap()
-	if nat64WellKnown.Contains(a) {
-		// A NAT64 gateway translates 64:ff9b::a.b.c.d to the IPv4 address
-		// a.b.c.d (RFC 6052), so judge the address it actually reaches. The
-		// prefix as such stays allowed: IPv6-only hosts behind NAT64 reach
-		// every public IPv4 registry through it.
-		b := a.As16()
-		a = netip.AddrFrom4([4]byte(b[12:16]))
+	// Prefix.Contains never matches an address with a zone; the zone only
+	// says which interface a link-local address is on.
+	a = a.WithZone("").Unmap()
+	if v4, ok := embeddedIPv4(a); ok {
+		a = v4
 	}
-	if slices.Contains(metadataAddrs, a) {
+	if slices.Contains(metadataAddrs, a) || a.IsMulticast() {
 		return true
 	}
-	return a.IsLoopback() ||
-		a.IsPrivate() ||
-		a.IsLinkLocalUnicast() ||
-		a.IsLinkLocalMulticast() ||
-		a.IsInterfaceLocalMulticast() ||
-		a.IsMulticast() ||
-		a.IsUnspecified()
+	if containsAny(fakeIPRanges, a) || containsAny(globalInside, a) {
+		return false
+	}
+	return containsAny(notGlobal, a)
+}
+
+func containsAny(prefixes []netip.Prefix, a netip.Addr) bool {
+	return slices.ContainsFunc(prefixes, func(p netip.Prefix) bool { return p.Contains(a) })
 }
 
 // Control is a net.Dialer Control hook refusing connections to blocked
