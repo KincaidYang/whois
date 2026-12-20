@@ -28,7 +28,7 @@ func TestHandlerSingleflight(t *testing.T) {
 
 	// Inject a fake RDAP server for a TLD that exists nowhere else, so the
 	// query is guaranteed to be a cache miss routed to the fake upstream.
-	serverlist.UpdateFromIANA(map[string]string{"zzsfonly": fake.URL + "/"})
+	serverlist.SetServersForTesting(map[string]string{"zzsfonly": fake.URL + "/"})
 
 	const concurrent = 5
 	codes := make([]int, concurrent)

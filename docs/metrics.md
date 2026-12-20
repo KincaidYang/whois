@@ -134,9 +134,15 @@ upstream capacity; those that wait past their deadline are answered 429.
 Counter of IANA RDAP bootstrap refresh rounds, one per `bootstrap.interval`.
 `result` is:
 
-- `success` — all four bootstrap files fetched
+- `success` — all four bootstrap files fetched and valid
 - `partial` — some categories failed; those keep their last-known-good data
 - `failure` — nothing was fetched; the active index is untouched
+
+A file counts as failed when the fetch fails or the file is not valid as a
+whole: no `services`, no entries, a malformed service, identifier or base
+URL, one identifier given two servers, or overlapping ASN ranges. Each
+fetched category replaces the active one whole, so entries IANA withdraws
+are gone after the next successful refresh.
 
 ### `whois_bootstrap_last_fetch_timestamp_seconds`
 

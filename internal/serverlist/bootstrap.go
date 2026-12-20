@@ -1,23 +1,29 @@
 package serverlist
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/netip"
+	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/KincaidYang/whois/internal/metrics"
 )
 
-// bootstrapResponse is the common structure for IANA RDAP bootstrap JSON files.
-// See RFC 9224.
+// bootstrapResponse is the common structure of the IANA RDAP bootstrap
+// files (RFC 9224). Services is a pointer so a file without the member is
+// told apart from one that has it.
 type bootstrapResponse struct {
-	Services [][]json.RawMessage `json:"services"`
+	Services *[][]json.RawMessage `json:"services"`
 }
 
 // maxBootstrapResponseSize caps how much we read from an IANA bootstrap file,
@@ -37,10 +43,10 @@ var ianaBootstrapURLs = map[string]string{
 // default applies.
 var UserAgent func() string
 
-// fetchBootstrap fetches and parses one IANA bootstrap JSON file.
-// Returns a map of identifier → first RDAP server URL.
-func fetchBootstrap(ctx context.Context, client *http.Client, url string) (map[string]string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+// fetchBootstrap fetches one IANA bootstrap file and checks it with
+// parseBootstrap. Returns a map of identifier → RDAP base URL.
+func fetchBootstrap(ctx context.Context, client *http.Client, category, fileURL string) (map[string]string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fileURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -55,7 +61,7 @@ func fetchBootstrap(ctx context.Context, client *http.Client, url string) (map[s
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("unexpected status %d from %s", resp.StatusCode, url)
+		return nil, fmt.Errorf("unexpected status %d from %s", resp.StatusCode, fileURL)
 	}
 
 	// Read one byte past the limit so an oversized response is detected and
@@ -65,45 +71,137 @@ func fetchBootstrap(ctx context.Context, client *http.Client, url string) (map[s
 		return nil, err
 	}
 	if len(body) > maxBootstrapResponseSize {
-		return nil, fmt.Errorf("bootstrap response from %s exceeds %d bytes", url, maxBootstrapResponseSize)
+		return nil, fmt.Errorf("bootstrap response from %s exceeds %d bytes", fileURL, maxBootstrapResponseSize)
 	}
+	return parseBootstrap(category, body)
+}
 
+// parseBootstrap reads one bootstrap file and returns identifier → RDAP base
+// URL. A fetched category replaces the active one whole (see
+// commitBootstrap), so the file must be usable whole: any malformed service,
+// identifier or URL, an identifier given two different servers, overlapping
+// ASN ranges, or no entries at all reject the file, and the category keeps
+// its last good table. Skipping the bad part instead would silently drop
+// those entries from the index.
+func parseBootstrap(category string, body []byte) (map[string]string, error) {
 	var bootstrap bootstrapResponse
 	if err := json.Unmarshal(body, &bootstrap); err != nil {
 		return nil, err
 	}
+	if bootstrap.Services == nil {
+		return nil, errors.New(`no "services" member`)
+	}
 
 	result := make(map[string]string)
-	for _, service := range bootstrap.Services {
-		if len(service) < 2 {
-			continue
+	var asns []asnRangeEntry
+	for i, service := range *bootstrap.Services {
+		if len(service) != 2 {
+			return nil, fmt.Errorf("service %d: %d members, want 2", i, len(service))
 		}
-
-		var identifiers []string
-		if err := json.Unmarshal(service[0], &identifiers); err != nil {
-			continue
+		var identifiers, urls []string
+		if err := json.Unmarshal(service[0], &identifiers); err != nil || len(identifiers) == 0 {
+			return nil, fmt.Errorf("service %d: no identifier list", i)
 		}
-
-		var urls []string
 		if err := json.Unmarshal(service[1], &urls); err != nil || len(urls) == 0 {
-			continue
+			return nil, fmt.Errorf("service %d: no URL list", i)
 		}
-
-		// Prefer HTTPS; fall back to first URL.
-		serverURL := urls[0]
-		for _, u := range urls {
-			if strings.HasPrefix(u, "https") {
-				serverURL = u
-				break
-			}
+		serverURL, err := pickServerURL(urls)
+		if err != nil {
+			return nil, fmt.Errorf("service %d: %w", i, err)
 		}
 
 		for _, id := range identifiers {
-			result[id] = serverURL
+			key, err := checkIdentifier(category, id)
+			if err != nil {
+				return nil, fmt.Errorf("service %d: %w", i, err)
+			}
+			if prev, dup := result[key]; dup && prev != serverURL {
+				return nil, fmt.Errorf("%q listed for both %s and %s", id, prev, serverURL)
+			}
+			result[key] = serverURL
+			if category == "asn" {
+				lower, upper, _ := parseASNKey(key)
+				asns = append(asns, asnRangeEntry{lower: lower, upper: upper})
+			}
 		}
 	}
-
+	if len(result) == 0 {
+		return nil, errors.New("no entries")
+	}
+	slices.SortFunc(asns, func(a, b asnRangeEntry) int { return cmp.Compare(a.lower, b.lower) })
+	for i := 1; i < len(asns); i++ {
+		if asns[i].lower <= asns[i-1].upper {
+			return nil, fmt.Errorf("ASN ranges %d-%d and %d-%d overlap", asns[i-1].lower, asns[i-1].upper, asns[i].lower, asns[i].upper)
+		}
+	}
 	return result, nil
+}
+
+// pickServerURL returns the service's HTTPS URL if it has one, else its first
+// URL. Every URL must be an absolute http(s) base URL ending in "/" (RFC 9224
+// section 3): queries are formed by appending "domain/…" and the like to it.
+func pickServerURL(urls []string) (string, error) {
+	chosen := ""
+	for _, u := range urls {
+		parsed, err := url.Parse(u)
+		if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") ||
+			parsed.Host == "" || parsed.User != nil || !strings.HasSuffix(parsed.Path, "/") ||
+			parsed.RawQuery != "" || parsed.Fragment != "" {
+			return "", fmt.Errorf("invalid base URL %q", u)
+		}
+		if chosen == "" || (parsed.Scheme == "https" && !strings.HasPrefix(chosen, "https:")) {
+			chosen = u
+		}
+	}
+	return chosen, nil
+}
+
+// checkIdentifier validates one identifier of the given category and returns
+// it as the index key: a lowercase domain name for dns, a masked prefix of the
+// right family for ipv4/ipv6, "N" or "N-M" with N <= M for asn.
+func checkIdentifier(category, id string) (string, error) {
+	switch category {
+	case "dns":
+		key := strings.ToLower(id)
+		if !isDomainName(key) {
+			return "", fmt.Errorf("invalid domain %q", id)
+		}
+		return key, nil
+	case "ipv4", "ipv6":
+		p, err := netip.ParsePrefix(id)
+		if err != nil || p != p.Masked() || p.Addr().Is4() != (category == "ipv4") || p.Addr().Is4In6() {
+			return "", fmt.Errorf("invalid %s prefix %q", category, id)
+		}
+		return id, nil
+	case "asn":
+		if _, _, ok := parseASNKey(id); !ok {
+			return "", fmt.Errorf("invalid ASN range %q", id)
+		}
+		return id, nil
+	}
+	return "", fmt.Errorf("unknown category %q", category)
+}
+
+// isDomainName reports whether s is a lowercase LDH domain name (A-labels
+// allowed) whose last label is not all digits, so the index can never take
+// it for an ASN.
+func isDomainName(s string) bool {
+	if s == "" || len(s) > 253 {
+		return false
+	}
+	labels := strings.Split(s, ".")
+	for _, l := range labels {
+		if l == "" || len(l) > 63 || l[0] == '-' || l[len(l)-1] == '-' {
+			return false
+		}
+		for _, c := range l {
+			if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' {
+				return false
+			}
+		}
+	}
+	last := labels[len(labels)-1]
+	return strings.Trim(last, "0123456789") != ""
 }
 
 // FetchIANA fetches all four IANA bootstrap files. Results are keyed by
@@ -112,8 +210,8 @@ func fetchBootstrap(ctx context.Context, client *http.Client, url string) (map[s
 // report a partial update rather than a clean success.
 func FetchIANA(ctx context.Context, client *http.Client) (perCategory map[string]map[string]string, failed []string) {
 	perCategory = make(map[string]map[string]string)
-	for category, url := range ianaBootstrapURLs {
-		data, err := fetchBootstrap(ctx, client, url)
+	for category, fileURL := range ianaBootstrapURLs {
+		data, err := fetchBootstrap(ctx, client, category, fileURL)
 		if err != nil {
 			slog.Warn("RDAP bootstrap fetch failed", "category", category, "err", err)
 			failed = append(failed, category)
@@ -126,28 +224,27 @@ func FetchIANA(ctx context.Context, client *http.Client) (perCategory map[string
 }
 
 // commitBootstrap folds one round of per-category fetch results into
-// lastGood and rebuilds the active index from every category's last-known-good
-// data, so a category whose refresh failed keeps serving its most recent
-// successful fetch instead of reverting to the compiled baseline. With
-// consecutive failures that data can be several intervals stale — staleness
-// is unbounded, traded for availability; each failed round is visible in the
-// logs and the refresh metric. It returns the outcome label for the metric —
-// "failure" (nothing fetched, index untouched), "partial" or "success" —
-// and the number of entries committed.
+// lastGood and rebuilds the active index: each category from its last good
+// fetch, replaced whole, or from the compiled baseline if it never fetched
+// (see setActive). An entry IANA has withdrawn is gone with the next
+// successful fetch of its category, and a category whose refresh failed keeps
+// serving its most recent successful fetch instead of reverting to the
+// compiled baseline. With consecutive failures that data can be several
+// intervals stale — staleness is unbounded, traded for availability; each
+// failed round is visible in the logs and the refresh metric. It returns the
+// outcome label for the metric — "failure" (nothing fetched, index
+// untouched), "partial" or "success" — and the number of entries in the
+// rebuilt index.
 func commitBootstrap(lastGood, perCategory map[string]map[string]string, failed []string) (outcome string, entries int) {
 	if len(perCategory) == 0 {
 		return "failure", 0
 	}
 	maps.Copy(lastGood, perCategory)
-	merged := make(map[string]string)
-	for _, data := range lastGood {
-		maps.Copy(merged, data)
-	}
-	UpdateFromIANA(merged)
+	entries = setActive(lastGood)
 	if len(failed) > 0 {
-		return "partial", len(merged)
+		return "partial", entries
 	}
-	return "success", len(merged)
+	return "success", entries
 }
 
 // StartBootstrapRefresh fetches IANA data immediately on startup, then
