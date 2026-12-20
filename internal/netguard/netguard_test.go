@@ -56,15 +56,15 @@ func TestBlocked(t *testing.T) {
 		"192.0.0.9":     false, // PCP anycast
 		"2001:4:112::1": false, // AS112-v6
 		"2001:20::1":    false, // ORCHIDv2
-		// The NAT64 local-use prefix (64:ff9b:1::/48) and 6to4 are judged
-		// by the IPv4 address they reach too.
-		"64:ff9b:1::a00:1":        true,  // 10.0.0.1
-		"64:ff9b:1:ab::a9fe:a9fe": true,  // 169.254.169.254
-		"64:ff9b:1::808:808":      false, // 8.8.8.8
-		"2002:a00:1::1":           true,  // 6to4 site 10.0.0.1
-		"2002:7f00:1::1":          true,  // 6to4 site 127.0.0.1
-		"2002:808:808::1":         false, // 6to4 site 8.8.8.8
-		"fe80::1%eth0":            true,  // a zone doesn't hide a link-local address
+		// The NAT64 local-use prefix is left alone: its IPv4 layout depends
+		// on the gateway's prefix length. Here a /56 one reaching 8.8.8.8,
+		// whose last 32 bits read as 0.0.0.0.
+		"64:ff9b:1:108:8:808::": false,
+		// 6to4 is judged by the IPv4 address it reaches.
+		"2002:a00:1::1":   true,  // 6to4 site 10.0.0.1
+		"2002:7f00:1::1":  true,  // 6to4 site 127.0.0.1
+		"2002:808:808::1": false, // 6to4 site 8.8.8.8
+		"fe80::1%eth0":    true,  // a zone doesn't hide a link-local address
 	}
 	for s, want := range cases {
 		if got := blocked(netip.MustParseAddr(s)); got != want {

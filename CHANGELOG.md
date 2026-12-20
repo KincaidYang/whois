@@ -78,11 +78,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `192.0.0.0/24`, the documentation ranges (`192.0.2.0/24`,
   `198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32`, `3fff::/20`),
   `240.0.0.0/4` and the broadcast address, `100::/64`, `2001::/23` (except
-  its globally reachable anycast blocks) and `5f00::/16`. Addresses under
-  the NAT64 local-use prefix `64:ff9b:1::/48` and under 6to4 (`2002::/16`)
-  are judged by the IPv4 address they reach, as `64:ff9b::/96` already was,
-  so a private IPv4 address can't be reached through them. The fake-IP
-  ranges `100.64.0.0/10` and `198.18.0.0/15` stay allowed.
+  its globally reachable anycast blocks) and `5f00::/16`. 6to4 addresses
+  (`2002::/16`) are judged by the IPv4 address they reach, as `64:ff9b::/96`
+  already was, so a private IPv4 address can't be reached through them. The
+  fake-IP ranges `100.64.0.0/10` and `198.18.0.0/15`, and the NAT64
+  local-use prefix `64:ff9b:1::/48` (whose IPv4 layout depends on the local
+  gateway), stay allowed.
 - A configuration that was meant to set API keys but decoded with none no
   longer starts the service without authentication. `auth.keys` entries that
   are empty (`keys: [null]`, or a list item left blank) used to be dropped,

@@ -104,28 +104,31 @@ var fakeIPRanges = []netip.Prefix{
 	netip.MustParsePrefix("198.18.0.0/15"),
 }
 
+// The NAT64 local-use prefix 64:ff9b:1::/48 (RFC 8215) is not globally
+// reachable either, but is left alone: an operator takes its translation
+// prefix from it with any of the lengths RFC 6052 section 2.2 allows (/48,
+// /56, /64, /96), each placing the IPv4 address elsewhere. Without knowing
+// which one the local gateway uses, the IPv4 destination can't be read
+// reliably, and refusing the block would cut IPv6-only hosts behind such a
+// gateway off from every registry.
+
 var (
-	// nat64WellKnown is the NAT64 Well-Known Prefix (RFC 6052).
+	// nat64WellKnown is the NAT64 Well-Known Prefix (RFC 6052), always used
+	// as a /96 with the IPv4 address in the last 32 bits.
 	nat64WellKnown = netip.MustParsePrefix("64:ff9b::/96")
-	// nat64LocalUse is the NAT64 local-use prefix (RFC 8215), from which an
-	// operator takes its own translation prefix.
-	nat64LocalUse = netip.MustParsePrefix("64:ff9b:1::/48")
 	// sixToFour is the 6to4 prefix (RFC 3056): 2002:a.b.c.d::/48 is the
 	// IPv6 network of the 6to4 site at IPv4 address a.b.c.d.
 	sixToFour = netip.MustParsePrefix("2002::/16")
 )
 
 // embeddedIPv4 returns the IPv4 address that traffic to a actually reaches
-// when a is in a block that embeds one. A NAT64 gateway translates
-// 64:ff9b::a.b.c.d to a.b.c.d. For the local-use prefix the address is read
-// the same way, from the last 32 bits: the layout a /96 translation prefix,
-// the usual choice, gives (a shorter one would place it elsewhere, RFC 6052
-// section 2.2). A 6to4 address is delivered to the IPv4 address in bits
-// 16-47.
+// when a is in a block that embeds one at a fixed position. A NAT64 gateway
+// translates 64:ff9b::a.b.c.d to a.b.c.d; a 6to4 address is delivered to
+// the IPv4 address in bits 16-47.
 func embeddedIPv4(a netip.Addr) (netip.Addr, bool) {
 	b := a.As16()
 	switch {
-	case nat64WellKnown.Contains(a), nat64LocalUse.Contains(a):
+	case nat64WellKnown.Contains(a):
 		return netip.AddrFrom4([4]byte(b[12:16])), true
 	case sixToFour.Contains(a):
 		return netip.AddrFrom4([4]byte(b[2:6])), true
@@ -136,7 +139,7 @@ func embeddedIPv4(a netip.Addr) (netip.Addr, bool) {
 // blocked reports whether a is an address no public registry is reachable
 // at: one IANA lists as not globally reachable (except the fake-IP ranges),
 // multicast, or a cloud metadata endpoint. Addresses that embed an IPv4
-// address (IPv4-mapped, NAT64, 6to4) are judged by the IPv4 address they
+// address (IPv4-mapped, the NAT64 Well-Known Prefix, 6to4) are judged by the IPv4 address they
 // reach, so the prefixes as such stay usable: IPv6-only hosts behind NAT64
 // reach every public IPv4 registry through them.
 func blocked(a netip.Addr) bool {
