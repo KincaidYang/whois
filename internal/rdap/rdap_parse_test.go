@@ -1,7 +1,7 @@
 package rdap
 
 import (
-	"encoding/json/jsontext"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"testing"
@@ -193,16 +193,16 @@ func TestParseRDAPDomainMalformed(t *testing.T) {
 // TestExtractRegistrarName covers the malformed-vCard branches: the function
 // must return "" rather than fail on any shape a misbehaving server sends.
 func TestExtractRegistrarName(t *testing.T) {
-	raw := func(parts ...string) []jsontext.Value {
-		out := make([]jsontext.Value, len(parts))
+	raw := func(parts ...string) []json.RawMessage {
+		out := make([]json.RawMessage, len(parts))
 		for i, p := range parts {
-			out[i] = jsontext.Value(p)
+			out[i] = json.RawMessage(p)
 		}
 		return out
 	}
 	tests := []struct {
 		name  string
-		vcard []jsontext.Value
+		vcard []json.RawMessage
 		want  string
 	}{
 		{"nil array", nil, ""},

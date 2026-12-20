@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   host in a field of its own. This replaces the `upstream registry rate limit`
   message, which was logged once per waiting request and did not name the
   registry.
+- The configuration file is now read with `go.yaml.in/yaml/v4`, the maintained
+  successor of `gopkg.in/yaml.v3`. Configurations are parsed exactly as before;
+  only the wording of some startup errors for an invalid `config.yaml` differs
+  (for example `yaml: construct errors:` instead of `yaml: unmarshal errors:`).
 
 ## [1.6.2] - 2026-12-15
 

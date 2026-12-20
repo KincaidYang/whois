@@ -1,11 +1,9 @@
 package rdap
 
 import (
-	"encoding/json/jsontext"
-	"encoding/json/v2"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -33,10 +31,10 @@ type rdapPublicId struct {
 }
 
 type rdapEntity struct {
-	Roles      []string         `json:"roles"`
-	VcardArray []jsontext.Value `json:"vcardArray"`
-	PublicIds  []rdapPublicId   `json:"publicIds"`
-	Entities   []rdapEntity     `json:"entities"`
+	Roles      []string          `json:"roles"`
+	VcardArray []json.RawMessage `json:"vcardArray"`
+	PublicIds  []rdapPublicId    `json:"publicIds"`
+	Entities   []rdapEntity      `json:"entities"`
 }
 
 type rdapNameserver struct {
@@ -149,22 +147,6 @@ type rdapASNResponse struct {
 // never cached, unlike a real result or a not-found.
 var ErrInvalidResponse = errors.New("invalid RDAP response")
 
-// decodeResponse decodes an RDAP response body into out with the strict
-// defaults of encoding/json/v2: duplicate member names and invalid UTF-8 are
-// errors anywhere in the body, and member names match case-sensitively.
-//
-// A truncated body is reported without wrapping io.ErrUnexpectedEOF, which v2
-// exposes and v1 did not: to callers that error means the connection broke
-// while the body was being read, whereas here a complete HTTP response held
-// incomplete JSON.
-func decodeResponse(response string, out any) error {
-	err := json.Unmarshal([]byte(response), out)
-	if errors.Is(err, io.ErrUnexpectedEOF) {
-		return fmt.Errorf("truncated RDAP JSON: %v", err)
-	}
-	return err
-}
-
 // checkCommon rejects error objects and objects of the wrong class. An error
 // object with errorCode 404 is the server saying not-found in the body
 // instead of the status line, and is reported as such. A missing
@@ -227,16 +209,16 @@ func handleASN(handle string) (uint32, bool) {
 
 // extractRegistrarName extracts the "fn" (full name) property from a vCard array.
 // The vCard format per RFC 7095 is: ["vcard", [["fn", {}, "text", "Name"], ...]]
-func extractRegistrarName(vcardArray []jsontext.Value) string {
+func extractRegistrarName(vcardArray []json.RawMessage) string {
 	if len(vcardArray) < 2 {
 		return ""
 	}
-	var properties []jsontext.Value
+	var properties []json.RawMessage
 	if err := json.Unmarshal(vcardArray[1], &properties); err != nil {
 		return ""
 	}
 	for _, prop := range properties {
-		var fields []jsontext.Value
+		var fields []json.RawMessage
 		if err := json.Unmarshal(prop, &fields); err != nil {
 			continue
 		}
@@ -263,7 +245,7 @@ func extractRegistrarName(vcardArray []jsontext.Value) string {
 // empty success.
 func ParseRDAPResponseforDomain(response, domain string) (model.DomainInfo, error) {
 	var rdap rdapDomainResponse
-	if err := decodeResponse(response, &rdap); err != nil {
+	if err := json.Unmarshal([]byte(response), &rdap); err != nil {
 		return model.DomainInfo{}, err
 	}
 	if err := checkCommon(rdap.rdapCommon, model.ObjectClassDomain); err != nil {
@@ -376,7 +358,7 @@ func findRegistrarEntity(entities []rdapEntity) *rdapEntity {
 // is what ties the two together.
 func ParseRDAPResponseforIP(response, query string) (model.IPInfo, error) {
 	var rdap rdapIPResponse
-	if err := decodeResponse(response, &rdap); err != nil {
+	if err := json.Unmarshal([]byte(response), &rdap); err != nil {
 		return model.IPInfo{}, err
 	}
 	if err := checkCommon(rdap.rdapCommon, model.ObjectClassIPNetwork); err != nil {
@@ -459,7 +441,7 @@ func ParseRDAPResponseforIP(response, query string) (model.IPInfo, error) {
 // read "AS<number>" for this very ASN; anything else is rejected.
 func ParseRDAPResponseforASN(response string, asn uint32) (model.ASNInfo, error) {
 	var rdap rdapASNResponse
-	if err := decodeResponse(response, &rdap); err != nil {
+	if err := json.Unmarshal([]byte(response), &rdap); err != nil {
 		return model.ASNInfo{}, err
 	}
 	if err := checkCommon(rdap.rdapCommon, model.ObjectClassAutnum); err != nil {
