@@ -29,6 +29,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   successor of `gopkg.in/yaml.v3`. Configurations are parsed exactly as before;
   only the wording of some startup errors for an invalid `config.yaml` differs
   (for example `yaml: construct errors:` instead of `yaml: unmarshal errors:`).
+- `tools/genserverlist` reads the WHOIS servers from IANA's
+  [`tlds.json`](https://data.iana.org/TLD/v1/tlds.json) in one download
+  instead of querying `whois.iana.org` once per TLD (about 1,400 queries).
+  Both come from IANA's root zone database and produce the same table; a run
+  now takes about a second instead of over two minutes. It still writes
+  nothing unless every TLD in the root zone has a record.
 
 ### Fixed
 - `.sn` domain lookups return the registry's data again. IANA's bootstrap

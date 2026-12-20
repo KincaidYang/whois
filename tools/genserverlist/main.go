@@ -7,8 +7,9 @@
 // its own entries is no longer a mirror, and the drift it hides is exactly
 // what regenerating is supposed to surface. Conversely, both files are built
 // in full before either is written, and neither is written unless every fetch
-// and every lookup succeeded, so a network failure can never be mistaken for a
-// registry withdrawing its server.
+// succeeded and every root-zone TLD has a record, so a network failure or a
+// truncated download can never be mistaken for a registry withdrawing its
+// server.
 //
 // The RDAP baseline is derived through serverlist.FetchIANA — the same code
 // path the running service uses to refresh itself — so the compiled fallback
@@ -17,6 +18,11 @@
 // override both the baseline and live IANA data, so a custom entry that IANA
 // now publishes itself is reported: it is either redundant, or it is masking
 // the registry's own answer, and either way it needs deleting by hand.
+//
+// The WHOIS map comes from IANA's TLD data file (tlds.json), the same root
+// zone database whois.iana.org answers from, in one download instead of one
+// port-43 query per TLD. Every TLD in the root zone list must have a record
+// in it.
 //
 // Usage:
 //
@@ -27,6 +33,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"go/ast"
@@ -34,27 +41,25 @@ import (
 	"go/parser"
 	"go/token"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/KincaidYang/whois/internal/serverlist"
 )
 
 const (
-	rootZoneURL     = "https://data.iana.org/TLD/tlds-alpha-by-domain.txt"
-	ianaWhoisServer = "whois.iana.org:43"
+	rootZoneURL = "https://data.iana.org/TLD/tlds-alpha-by-domain.txt"
+	tldDataURL  = "https://data.iana.org/TLD/v1/tlds.json"
 
-	// whoisAttempts is how often one TLD's lookup is retried before the whole
-	// run is abandoned. IANA answers reliably, but a single dropped connection
-	// in ~1500 lookups would otherwise delete a real entry from the table.
-	whoisAttempts = 3
+	// tldDataSpecVersion is the version of the tlds.json format this reads.
+	// A different version may have moved or renamed whois_server, so it stops
+	// the run rather than producing an empty table.
+	tldDataSpecVersion = 1
 
 	// collisionExitCode reports that the tables were written but a custom RDAP
 	// entry now collides with IANA's own data. The caller (the workflow) can
@@ -99,7 +104,6 @@ var rdapSections = []struct {
 func main() {
 	dir := flag.String("dir", filepath.Join("internal", "serverlist"), "directory holding the generated files")
 	only := flag.String("only", "", `regenerate only "rdap" or "whois" (default: both)`)
-	workers := flag.Int("concurrency", 4, "concurrent whois.iana.org lookups")
 	summaryPath := flag.String("summary", "", "also write the run summary, as Markdown, to this file")
 	timeout := flag.Duration("timeout", 30*time.Minute, "deadline for the whole run")
 	flag.Parse()
@@ -108,17 +112,13 @@ func main() {
 		fmt.Fprintf(os.Stderr, "genserverlist: -only must be %q or %q\n", "rdap", "whois")
 		os.Exit(2)
 	}
-	if *workers < 1 {
-		fmt.Fprintln(os.Stderr, "genserverlist: -concurrency must be at least 1")
-		os.Exit(2)
-	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
 
 	// Both tables are built and validated in full before either is written, so
-	// a failure halfway through — a WHOIS lookup giving up after the RDAP
-	// files are already prepared — leaves the working tree untouched instead
+	// a failure halfway through — the WHOIS data failing to download after
+	// the RDAP files are already prepared — leaves the working tree untouched instead
 	// of half refreshed.
 	var (
 		staged     []table
@@ -134,7 +134,7 @@ func main() {
 		collisions = built.collisions
 	}
 	if *only != "rdap" {
-		built, err := buildWhois(ctx, *dir, *workers)
+		built, err := buildWhois(ctx, *dir)
 		if err != nil {
 			fail(err)
 		}
@@ -231,18 +231,21 @@ func buildRDAP(ctx context.Context, dir string) (built rdapTable, err error) {
 	return built, nil
 }
 
-// buildWhois renders whois_servers.go from the root zone list, asking IANA for
-// each TLD's WHOIS server.
-func buildWhois(ctx context.Context, dir string, workers int) (table, error) {
-	client := &http.Client{Timeout: 30 * time.Second}
+// buildWhois renders whois_servers.go from IANA's TLD data file, checked
+// against the root zone list.
+func buildWhois(ctx context.Context, dir string) (table, error) {
+	client := &http.Client{Timeout: 60 * time.Second}
 	tlds, err := fetchRootZone(ctx, client)
 	if err != nil {
 		return table{}, err
 	}
-
-	servers, err := lookupWhoisServers(ctx, tlds, workers)
+	data, err := fetch(ctx, client, tldDataURL)
 	if err != nil {
 		return table{}, err
+	}
+	servers, err := whoisServersFromTLDData(data, tlds)
+	if err != nil {
+		return table{}, fmt.Errorf("%s: %w", tldDataURL, err)
 	}
 
 	var buf bytes.Buffer
@@ -268,15 +271,14 @@ func buildWhois(ctx context.Context, dir string, workers int) (table, error) {
 	}
 
 	var summary strings.Builder
-	fmt.Fprintf(&summary, "Queried %d root-zone TLDs; %d report a WHOIS server.\n\n", len(tlds), len(servers))
+	fmt.Fprintf(&summary, "Read %d root-zone TLDs; %d report a WHOIS server.\n\n", len(tlds), len(servers))
 	writeDiff(&summary, "whois_servers.go", old, servers)
 	return table{path: path, src: src, summary: summary.String()}, nil
 }
 
-// fetchRootZone returns every TLD in the root zone, lowercased, in the order
-// IANA lists them.
-func fetchRootZone(ctx context.Context, client *http.Client) ([]string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rootZoneURL, nil)
+// fetch downloads url, failing on anything but 200 OK.
+func fetch(ctx context.Context, client *http.Client, url string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -286,11 +288,20 @@ func fetchRootZone(ctx context.Context, client *http.Client) ([]string, error) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("unexpected status %d from %s", resp.StatusCode, rootZoneURL)
+		return nil, fmt.Errorf("unexpected status %d from %s", resp.StatusCode, url)
 	}
+	return io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+}
 
+// fetchRootZone returns every TLD in the root zone, lowercased, in the order
+// IANA lists them.
+func fetchRootZone(ctx context.Context, client *http.Client) ([]string, error) {
+	body, err := fetch(ctx, client, rootZoneURL)
+	if err != nil {
+		return nil, err
+	}
 	var tlds []string
-	scanner := bufio.NewScanner(resp.Body)
+	scanner := bufio.NewScanner(bytes.NewReader(body))
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -307,125 +318,60 @@ func fetchRootZone(ctx context.Context, client *http.Client) ([]string, error) {
 	return tlds, nil
 }
 
-// lookupWhoisServers asks IANA for every TLD's WHOIS server, dropping the ones
-// with no server. A lookup that keeps failing aborts the run: an unanswered
-// query says nothing about whether the registry still runs WHOIS.
-func lookupWhoisServers(ctx context.Context, tlds []string, workers int) (map[string]string, error) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+// tldData is the part of tlds.json this reads. A TLD without a WHOIS server
+// has whois_server null or empty.
+type tldData struct {
+	Meta struct {
+		SpecVersion int `json:"specversion"`
+	} `json:"meta"`
+	Domains []struct {
+		Name        string  `json:"name"`
+		WhoisServer *string `json:"whois_server"`
+	} `json:"domains"`
+}
 
-	var (
-		mu       sync.Mutex
-		servers  = make(map[string]string, len(tlds))
-		firstErr error
-		wg       sync.WaitGroup
-	)
-	queue := make(chan string)
-
-	for range workers {
-		wg.Go(func() {
-			for tld := range queue {
-				server, err := lookupWhoisServer(ctx, ianaWhoisServer, tld)
-				mu.Lock()
-				switch {
-				case err != nil:
-					if firstErr == nil {
-						firstErr = err
-						cancel()
-					}
-				case server != "":
-					servers[tld] = server
-				}
-				mu.Unlock()
-			}
-		})
+// whoisServersFromTLDData returns the WHOIS server of every root-zone TLD
+// that has one. A root-zone TLD missing from the file is an error, not "no
+// server": reading it that way would delete a live entry from the table.
+// Records for TLDs no longer in the root zone (retired ones) are ignored.
+func whoisServersFromTLDData(data []byte, rootZone []string) (map[string]string, error) {
+	var parsed tldData
+	if err := json.Unmarshal(data, &parsed); err != nil {
+		return nil, err
+	}
+	if parsed.Meta.SpecVersion != tldDataSpecVersion {
+		return nil, fmt.Errorf("specversion %d, want %d", parsed.Meta.SpecVersion, tldDataSpecVersion)
 	}
 
-	for _, tld := range tlds {
-		select {
-		case queue <- tld:
-		case <-ctx.Done():
+	records := make(map[string]string, len(parsed.Domains))
+	for _, d := range parsed.Domains {
+		server := ""
+		if d.WhoisServer != nil {
+			server = strings.ToLower(strings.TrimSpace(*d.WhoisServer))
+		}
+		records[strings.ToLower(d.Name)] = server
+	}
+
+	servers := make(map[string]string)
+	var missing []string
+	for _, tld := range rootZone {
+		server, ok := records[tld]
+		switch {
+		case !ok:
+			missing = append(missing, tld)
+		case server != "":
+			servers[tld] = server
 		}
 	}
-	close(queue)
-	wg.Wait()
-
-	if firstErr != nil {
-		return nil, fmt.Errorf("WHOIS lookup failed, leaving the table untouched: %w", firstErr)
+	if len(missing) > 0 {
+		sort.Strings(missing)
+		if len(missing) > 10 {
+			missing = append(missing[:10], "...")
+		}
+		return nil, fmt.Errorf("%d root-zone TLDs have no record, leaving the table untouched: %s",
+			len(missing), strings.Join(missing, ", "))
 	}
 	return servers, nil
-}
-
-// lookupWhoisServer returns the WHOIS server IANA reports for one TLD, or the
-// empty string when IANA reports none.
-func lookupWhoisServer(ctx context.Context, addr, tld string) (string, error) {
-	var lastErr error
-	for attempt := 1; attempt <= whoisAttempts; attempt++ {
-		if attempt > 1 {
-			select {
-			case <-time.After(time.Duration(attempt-1) * 2 * time.Second):
-			case <-ctx.Done():
-				return "", ctx.Err()
-			}
-		}
-		server, err := queryIANA(ctx, addr, tld)
-		if err == nil {
-			return server, nil
-		}
-		lastErr = err
-	}
-	return "", fmt.Errorf("%s: %w", tld, lastErr)
-}
-
-func queryIANA(ctx context.Context, addr, tld string) (string, error) {
-	dialer := net.Dialer{Timeout: 15 * time.Second}
-	conn, err := dialer.DialContext(ctx, "tcp", addr)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = conn.Close() }()
-
-	if deadline, ok := ctx.Deadline(); ok {
-		if err := conn.SetDeadline(deadline); err != nil {
-			return "", err
-		}
-	} else if err := conn.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
-		return "", err
-	}
-
-	if _, err := conn.Write([]byte(tld + "\r\n")); err != nil {
-		return "", err
-	}
-	body, err := io.ReadAll(io.LimitReader(conn, 1<<20))
-	if err != nil {
-		return "", err
-	}
-
-	record := strings.ToLower(string(body))
-	complete := false
-	for line := range strings.SplitSeq(record, "\n") {
-		line = strings.TrimSpace(line)
-		if rest, ok := strings.CutPrefix(line, "whois:"); ok {
-			// A record with an empty whois: field is IANA saying the registry
-			// publishes no WHOIS server, which is an answer, not a failure.
-			return strings.TrimSpace(rest), nil
-		}
-		// Every IANA record ends with its source, so seeing that line is what
-		// distinguishes "this TLD has no whois: field" from a record cut short
-		// before reaching one.
-		if rest, ok := strings.CutPrefix(line, "source:"); ok && strings.TrimSpace(rest) == "iana" {
-			complete = true
-		}
-	}
-
-	// No whois: line. Only a complete record — or IANA saying it has no record
-	// at all — may be read as "this TLD has no WHOIS server". A response that
-	// ended early says nothing, and taking it at face value would delete the
-	// entry from the table.
-	if complete || strings.Contains(record, "this query returned 0 objects") {
-		return "", nil
-	}
-	return "", fmt.Errorf("response ended before the record did (%d bytes)", len(body))
 }
 
 // sortByURLThenKey orders one section's keys by server URL first, so entries

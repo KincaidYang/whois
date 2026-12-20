@@ -1,8 +1,7 @@
 # Regenerates the compiled-in IANA server tables and opens a pull request when
 # they have drifted. The RDAP table is refreshed at runtime from IANA anyway;
-# the WHOIS table is not (there is no bulk file for it — it takes one
-# whois.iana.org query per TLD), so without this it only changes when someone
-# remembers to regenerate it by hand.
+# the WHOIS table is not (it is read from IANA's tlds.json only here), so
+# without this it only changes when someone remembers to regenerate it by hand.
 name: Server lists
 
 on:
