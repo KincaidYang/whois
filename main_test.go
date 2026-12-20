@@ -17,7 +17,14 @@ import (
 // TestMain loads the configuration once for the whole package, mirroring the
 // explicit config.Load() call in main(). Upstream stand-ins run on loopback,
 // which netguard refuses outside tests.
+//
+// Redis is disabled whatever config.yaml says: the repository's config points
+// at 127.0.0.1:6379, and on a machine running Redis there the tests would
+// write their stand-in results into the real whois:v1: cache.
 func TestMain(m *testing.M) {
+	if err := os.Setenv("WHOIS_REDIS_ADDR", ""); err != nil {
+		panic(err)
+	}
 	config.Load()
 	netguard.SetAllowPrivateForTesting(true)
 	os.Exit(m.Run())
@@ -110,5 +117,13 @@ func TestHandleInfo(t *testing.T) {
 	body := w.Body.String()
 	if !strings.Contains(body, "goVersion") {
 		t.Errorf("response missing goVersion field: %s", body)
+	}
+}
+
+// TestSuiteDoesNotUseRedis guards TestMain's isolation: the suite must run on
+// the in-memory cache, never on a Redis server that happens to be reachable.
+func TestSuiteDoesNotUseRedis(t *testing.T) {
+	if config.RedisClient != nil {
+		t.Fatal("the test suite is connected to Redis; TestMain must disable it")
 	}
 }

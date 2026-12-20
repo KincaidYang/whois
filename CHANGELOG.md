@@ -66,6 +66,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unreadable value is logged and ignored.
 - The startup warning about an open instance names `mcp.localhostProtection`
   with its current spelling.
+- The monthly server-list workflow opens its pull request when a custom RDAP
+  entry collides with IANA data, as intended. It ran the generator with
+  `go run`, which reports any failing exit as 1, so the collision code (3)
+  never reached the script and the job stopped before opening the pull
+  request.
+- The test suite no longer uses the Redis server in `config.yaml`. It read
+  the repository's configuration, which points at `127.0.0.1:6379`, so on a
+  machine running Redis there the tests wrote their stand-in results into
+  the real `whois:v1:` cache.
 - `.sn` domain lookups return the registry's data again. IANA's bootstrap
   lists `https://rdap.nic.sn/whois43/`, a gateway that returns WHOIS text
   wrapped in JSON rather than an RDAP object, so `.sn` queries came back empty
