@@ -262,6 +262,9 @@ func TestRetryAfter(t *testing.T) {
 		{"7200", maxRetryAfter},
 		{"99999999999999999999", 0}, // overflows int64: malformed
 		{"9223372036854775807", maxRetryAfter},
+		{"18446744073709551615", maxRetryAfter},
+		{"-9223372037", 0}, // times time.Second, this overflowed into a 1h delay
+		{"+30", 0},         // no sign in delay-seconds
 		{"Tue, 10 Nov 2026 12:01:00 GMT", time.Minute},
 		{"Tue, 10 Nov 2026 11:00:00 GMT", 0},             // in the past
 		{"Wed, 11 Nov 2026 12:00:00 GMT", maxRetryAfter}, // a day away

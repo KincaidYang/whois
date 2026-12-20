@@ -61,7 +61,7 @@ var (
 	reRURegistrar          = regexp.MustCompile(`registrar: (.*)`)
 	reRUCreationDate       = regexp.MustCompile(`created:\s+(.*)`)
 	reRUExpiryDate         = regexp.MustCompile(`paid-till:\s+(.*)`)
-	reRUNameServer         = regexp.MustCompile(`nserver:\s+(.*)`)
+	reRUNameServer         = regexp.MustCompile(`nserver:[ \t]+(\S+)`) // the host only, not its glue addresses
 	reRUDomainStatus       = regexp.MustCompile(`state:\s+(.*)`)
 	reRULastUpdateOfRDAPDB = regexp.MustCompile(`Last updated on (.*)`)
 
@@ -133,11 +133,11 @@ var (
 	// 格式1：.jp 域名
 	reJPDomainName = regexp.MustCompile(`\[Domain Name\]\s+(.*)`)
 	reJPRegistrant = regexp.MustCompile(`\[Registrant\]\s+(.*)`)
-	reJPNameServer = regexp.MustCompile(`\[Name Server\]\s+(\S+)`)
+	reJPNameServer = regexp.MustCompile(`\[Name Server\][ \t]+(\S+)`)
 	// 格式2：.co.jp 等变体域名
 	reJPDomainNameAlt = regexp.MustCompile(`a\.\s*\[ドメイン名\]\s+(.*)`)
 	reJPOrganization  = regexp.MustCompile(`g\.\s*\[Organization\]\s+(.*)`)
-	reJPNameServerAlt = regexp.MustCompile(`p\.\s*\[ネームサーバ\]\s+(\S+)`)
+	reJPNameServerAlt = regexp.MustCompile(`p\.[ \t]*\[ネームサーバ\][ \t]+(\S+)`)
 	// 通用字段
 	reJPCreationDate = regexp.MustCompile(`\[登録年月日\]\s+(.*)`)
 	reJPExpiryDate   = regexp.MustCompile(`\[有効期限\]\s+(.*)`)
@@ -263,6 +263,9 @@ func lowerAll(in []string) []string {
 }
 
 func ParseWhoisResponseCN(response string, domain string) (model.DomainInfo, error) {
+	// Registries answering with CRLF would otherwise leave a "\r" on
+	// every value captured up to the end of a line.
+	response = strings.ReplaceAll(response, "\r", "")
 	domainInfo := newDomainInfo(domain)
 
 	// 解析创建日期（CNNIC 时间为北京时间，转换为 UTC）
@@ -513,6 +516,9 @@ func ParseWhoisResponseSO(response string, domain string) (model.DomainInfo, err
 }
 
 func ParseWhoisResponseRU(response string, domain string) (model.DomainInfo, error) {
+	// Registries answering with CRLF would otherwise leave a "\r" on
+	// every value captured up to the end of a line.
+	response = strings.ReplaceAll(response, "\r", "")
 	domainInfo := newDomainInfo(domain)
 
 	// 解析注册商
@@ -766,6 +772,9 @@ func ParseWhoisResponseAU(response string, domain string) (model.DomainInfo, err
 }
 
 func ParseWhoisResponseSG(response string, domain string) (model.DomainInfo, error) {
+	// Registries answering with CRLF would otherwise leave a "\r" on
+	// every value captured up to the end of a line.
+	response = strings.ReplaceAll(response, "\r", "")
 	domainInfo := newDomainInfo(domain)
 
 	// 解析创建日期（SGNIC 时间为新加坡时间，转换为 UTC）
@@ -826,6 +835,9 @@ func ParseWhoisResponseSG(response string, domain string) (model.DomainInfo, err
 }
 
 func ParseWhoisResponseLA(response string, domain string) (model.DomainInfo, error) {
+	// Registries answering with CRLF would otherwise leave a "\r" on
+	// every value captured up to the end of a line.
+	response = strings.ReplaceAll(response, "\r", "")
 	domainInfo := newDomainInfo(domain)
 
 	// 解析注册商
@@ -905,6 +917,9 @@ func ParseWhoisResponseLA(response string, domain string) (model.DomainInfo, err
 
 // ParseWhoisResponseJP parses WHOIS response for .jp domains (including .co.jp and other variants)
 func ParseWhoisResponseJP(response string, domain string) (model.DomainInfo, error) {
+	// Registries answering with CRLF would otherwise leave a "\r" on
+	// every value captured up to the end of a line.
+	response = strings.ReplaceAll(response, "\r", "")
 	domainInfo := newDomainInfo(domain)
 
 	// 解析域名 - 尝试两种格式
@@ -987,6 +1002,9 @@ func ParseWhoisResponseJP(response string, domain string) (model.DomainInfo, err
 // service discloses no dates, contacts or EPP status — only the registrar,
 // the name servers (with optional glue addresses) and the DNSSEC public keys.
 func ParseWhoisResponseEU(response string, domain string) (model.DomainInfo, error) {
+	// Registries answering with CRLF would otherwise leave a "\r" on
+	// every value captured up to the end of a line.
+	response = strings.ReplaceAll(response, "\r", "")
 	// 未注册域名返回 "Status: AVAILABLE"
 	if status := matchFirstGroup(reEUStatus, response, nil); strings.EqualFold(status, "AVAILABLE") {
 		return model.DomainInfo{}, utils.ErrDomainNotFound
@@ -1035,6 +1053,9 @@ func ParseWhoisResponseEU(response string, domain string) (model.DomainInfo, err
 // reading the "# ENGLISH" half of the bilingual output. Dates are local
 // Korean dates without a time of day ("2007. 02. 28.").
 func ParseWhoisResponseKR(response string, domain string) (model.DomainInfo, error) {
+	// Registries answering with CRLF would otherwise leave a "\r" on
+	// every value captured up to the end of a line.
+	response = strings.ReplaceAll(response, "\r", "")
 	// 未注册域名（韩英双语提示）
 	if strings.Contains(response, "The requested domain was not found in the Registry or Registrar") {
 		return model.DomainInfo{}, utils.ErrDomainNotFound

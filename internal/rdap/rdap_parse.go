@@ -394,18 +394,23 @@ func ParseRDAPResponseforIP(response, query string) (model.IPInfo, error) {
 		info.Type = *rdap.Type
 	}
 
-	// Entries without a prefix, or with a length that is not an integer
-	// valid for the family, are skipped rather than coerced.
+	// Entries whose prefix is not an address of the family its field names,
+	// or whose length is not an integer valid for that family, are skipped
+	// rather than passed on or coerced.
 	for _, cidr := range rdap.Cidr0Cidrs {
 		base, maxBits := cidr.V4Prefix, 32
 		if base == "" {
 			base, maxBits = cidr.V6Prefix, 128
 		}
-		bits, ok := cidr.Length.bits(maxBits)
-		if base == "" || !ok {
+		addr, err := netip.ParseAddr(base)
+		if err != nil || addr.Zone() != "" || addr.BitLen() != maxBits {
 			continue
 		}
-		info.CIDRs = append(info.CIDRs, fmt.Sprintf("%s/%d", base, bits))
+		bits, ok := cidr.Length.bits(maxBits)
+		if !ok {
+			continue
+		}
+		info.CIDRs = append(info.CIDRs, fmt.Sprintf("%s/%d", addr, bits))
 	}
 	if len(info.CIDRs) > 0 {
 		// Matches the pre-CIDRs behavior exactly (the loop above used to

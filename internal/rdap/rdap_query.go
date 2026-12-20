@@ -114,8 +114,11 @@ const maxRetryAfter = time.Hour
 func retryAfter(value string, now time.Time) time.Duration {
 	value = strings.TrimSpace(value)
 	var delay time.Duration
-	if seconds, err := strconv.ParseInt(value, 10, 64); err == nil {
-		if seconds > int64(maxRetryAfter/time.Second) {
+	// delay-seconds is digits only: ParseUint takes no sign, so "-9223372037"
+	// (which times time.Second overflows to a long positive delay) and "+30"
+	// are malformed, as they are for RFC 9110.
+	if seconds, err := strconv.ParseUint(value, 10, 64); err == nil {
+		if seconds > uint64(maxRetryAfter/time.Second) {
 			return maxRetryAfter
 		}
 		delay = time.Duration(seconds) * time.Second
