@@ -108,25 +108,88 @@ func TestLookupASNKey_BoundaryBeyondRange(t *testing.T) {
 	_ = found // may or may not be in another range
 }
 
-func TestUpdateFromIANA(t *testing.T) {
-	// Verify that UpdateFromIANA replaces IANA data but custom entries still win.
-	original, _ := LookupRdapServer("com")
-
-	fakeIANA := map[string]string{
+// TestCustomBeatsFetched checks custom entries stay on top of a fetched dns
+// category, and setActive(nil) restores the compiled tables.
+func TestCustomBeatsFetched(t *testing.T) {
+	t.Cleanup(func() { setActive(nil) })
+	setActive(map[string]map[string]string{"dns": {
 		"com": "https://fake-iana.example/rdap/",
+		"us":  "https://fake-iana.example/rdap/",
+	}})
+	if got, _ := LookupRdapServer("com"); got != "https://fake-iana.example/rdap/" {
+		t.Errorf("com = %q, want the fetched URL", got)
 	}
-	UpdateFromIANA(fakeIANA)
-
-	got, ok := LookupRdapServer("com")
-	if !ok || got != "https://fake-iana.example/rdap/" {
-		t.Errorf("after UpdateFromIANA: got %q, want fake URL", got)
+	if got, _ := LookupRdapServer("us"); got != customRdapServers["us"] {
+		t.Errorf("us = %q, want the custom entry", got)
+	}
+	if _, ok := LookupRdapServer("net"); ok {
+		t.Error("net still resolves: the fetched dns category should replace the compiled one")
 	}
 
-	// Restore with original compiled data so other tests aren't affected.
-	UpdateFromIANA(compiledRdapServers)
-	restored, _ := LookupRdapServer("com")
-	if restored != original {
-		t.Errorf("after restore: got %q, want %q", restored, original)
+	setActive(nil)
+	if got, _ := LookupRdapServer("com"); got != compiledRdapServers["com"] {
+		t.Errorf("after restore: com = %q, want %q", got, compiledRdapServers["com"])
+	}
+}
+
+// TestLookupIPKeyLongestPrefix checks nested prefixes resolve to the most
+// specific one containing the address (RFC 9224 section 5.1), however deep,
+// and fall back to the enclosing one around a gap.
+func TestLookupIPKeyLongestPrefix(t *testing.T) {
+	t.Cleanup(func() { SetServersForTesting(nil) })
+	SetServersForTesting(map[string]string{
+		"10.0.0.0/8":      "https://a8.example/",
+		"10.1.0.0/16":     "https://a16.example/",
+		"10.1.2.0/24":     "https://a24.example/",
+		"10.1.2.128/25":   "https://a25.example/",
+		"10.200.0.0/16":   "https://b16.example/",
+		"10.0.0.0/9":      "https://low9.example/", // same start as the /8
+		"2001:db8::/32":   "https://v6.example/",
+		"2001:db8:1::/48": "https://v6-48.example/",
+	})
+	for ip, want := range map[string]string{
+		"10.1.2.200":      "https://a25.example/",
+		"10.1.2.1":        "https://a24.example/",
+		"10.1.3.1":        "https://a16.example/",
+		"10.1.255.255":    "https://a16.example/",
+		"10.2.0.1":        "https://low9.example/",
+		"10.199.0.1":      "https://a8.example/",
+		"10.200.5.5":      "https://b16.example/",
+		"10.255.0.1":      "https://a8.example/",
+		"::ffff:10.1.2.1": "https://a24.example/",
+		"2001:db8:1::1":   "https://v6-48.example/",
+		"2001:db8:2::1":   "https://v6.example/",
+	} {
+		if got, ok := LookupIPKey(net.ParseIP(ip)); !ok || got != want {
+			t.Errorf("%s: got %q, %v; want %q", ip, got, ok, want)
+		}
+	}
+	if got, ok := LookupIPKey(nil); ok {
+		t.Errorf("nil IP: got %q", got)
+	}
+}
+
+// TestCategoryOf checks every key lands in its bootstrap category, A-labels
+// with "--" included.
+func TestCategoryOf(t *testing.T) {
+	for key, want := range map[string]string{
+		"com": "dns", "xn--fiqs8s": "dns", "co.uk": "dns",
+		"1.0.0.0/8": "ipv4", "2001:200::/23": "ipv6",
+		"2043": "asn", "1-1876": "asn", "20-10": "dns",
+	} {
+		if got := categoryOf(key); got != want {
+			t.Errorf("categoryOf(%q) = %q, want %q", key, got, want)
+		}
+	}
+	total := 0
+	for _, c := range categories {
+		total += len(compiledByCategory[c])
+		if len(compiledByCategory[c]) == 0 {
+			t.Errorf("compiled table has no %s entries", c)
+		}
+	}
+	if total != len(compiledRdapServers) {
+		t.Errorf("split has %d entries, compiled table %d", total, len(compiledRdapServers))
 	}
 }
 
@@ -149,8 +212,8 @@ func TestIANARdapErrata(t *testing.T) {
 		}
 		fake[tld] = wrong
 	}
-	t.Cleanup(func() { UpdateFromIANA(compiledRdapServers) })
-	UpdateFromIANA(fake)
+	t.Cleanup(func() { setActive(nil) })
+	setActive(map[string]map[string]string{"dns": fake})
 	for tld := range ianaRdapErrata {
 		if got, ok := LookupRdapServer(tld); !ok || got != customRdapServers[tld] {
 			t.Errorf("%s: LookupRdapServer = %q, %v; want %q", tld, got, ok, customRdapServers[tld])

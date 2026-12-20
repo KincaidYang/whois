@@ -18,7 +18,7 @@ import (
 // withFakeRDAP registers a fake RDAP upstream for the given serverlist keys
 // (CIDR prefixes or ASN ranges) and restores the built-in index on cleanup.
 // The injected prefixes are more specific than any built-in RIR entry, so the
-// lookup's rightmost-start binary search always resolves to the fake.
+// longest-prefix lookup always resolves to the fake.
 func withFakeRDAP(t *testing.T, h http.HandlerFunc, keys ...string) *httptest.Server {
 	t.Helper()
 	fake := httptest.NewServer(h)
@@ -26,10 +26,10 @@ func withFakeRDAP(t *testing.T, h http.HandlerFunc, keys ...string) *httptest.Se
 	for _, k := range keys {
 		entries[k] = fake.URL + "/"
 	}
-	serverlist.UpdateFromIANA(entries)
+	serverlist.SetServersForTesting(entries)
 	t.Cleanup(func() {
 		fake.Close()
-		serverlist.UpdateFromIANA(nil)
+		serverlist.SetServersForTesting(nil)
 	})
 	return fake
 }

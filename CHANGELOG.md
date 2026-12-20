@@ -84,6 +84,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `198.18.0.0/15`, the default fake-IP range of Clash/mihomo, Surge and
   sing-box, and the NAT64 local-use prefix `64:ff9b:1::/48` (whose IPv4
   layout depends on the local gateway) stay allowed.
+- The IANA RDAP bootstrap refresh replaces each category it fetches whole,
+  instead of merging it key by key over the compiled table. Entries IANA
+  withdrew used to linger, and when IANA split a prefix the old one stayed
+  beside the new ones, so which server an address went to depended on map
+  iteration order. A category that fails keeps its last good table, or the
+  compiled one until it has fetched once; custom entries still go on top.
+- A bootstrap file is checked as a whole before it is used: no `services`,
+  no entries, a malformed service, identifier or base URL (an absolute
+  http(s) URL ending in `/`), an identifier given two servers, or
+  overlapping ASN ranges count as a failed fetch, and the category keeps its
+  last good table. `{}` used to be committed as an empty table and counted
+  as a successful refresh. The monthly list generator uses the same checks,
+  so it can no longer write a table with a category missing.
+- IP lookups take the longest matching prefix, as RFC 9224 asks when
+  bootstrap entries overlap; IANA's files have none today.
 - The shared address space `100.64.0.0/10` is refused as well. It was left
   open since 1.4.0 as a fake-IP range, but the common proxy tools use
   `198.18.0.0/15` for that; what does live in `100.64.0.0/10` is carrier-grade
