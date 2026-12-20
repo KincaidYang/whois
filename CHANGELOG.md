@@ -84,6 +84,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `198.18.0.0/15`, the default fake-IP range of Clash/mihomo, Surge and
   sing-box, and the NAT64 local-use prefix `64:ff9b:1::/48` (whose IPv4
   layout depends on the local gateway) stay allowed.
+- Domain names go through one IDNA conversion (UTS #46 lookup mapping,
+  bidi rule, DNS length limits) at the entry point, and the cache key, the
+  upstream query and the RDAP name check all use its result. Equivalent
+  spellings are now one query: `müller.de` with a precomposed ü or with u and
+  a combining diaeresis used to become `xn--mller-kva.de` and
+  `xn--muller-xyd.de`, and full-width letters were encoded instead of
+  mapped. `例子。中国` (ideographic full stop) is accepted, and a top-level
+  label over 63 characters is refused. Cache entries made under the old
+  spellings simply expire.
 - The IANA RDAP bootstrap refresh replaces each category it fetches whole,
   instead of merging it key by key over the compiled table. Entries IANA
   withdrew used to linger, and when IANA split a prefix the old one stayed
