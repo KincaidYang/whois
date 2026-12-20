@@ -470,3 +470,28 @@ func TestParseRDAPIPStringCIDRLength(t *testing.T) {
 		t.Errorf("v6 length 48: CIDRs = %v, want it kept (valid for IPv6)", got)
 	}
 }
+
+// TestParseRDAPIPInvalidCIDRPrefix verifies cidr0 entries whose prefix is not
+// an address of its field's family are dropped while the valid ones stay:
+// "bogus" with length 24 used to come out as "bogus/24".
+func TestParseRDAPIPInvalidCIDRPrefix(t *testing.T) {
+	info, err := ParseRDAPResponseforIP(`{"objectClassName": "ip network", "startAddress": "200.160.0.0",
+		"endAddress": "200.160.15.255", "cidr0_cidrs": [
+			{"v4prefix": "bogus", "length": 24},
+			{"v4prefix": "2001:db8::", "length": 24},
+			{"v6prefix": "200.160.0.0", "length": 24},
+			{"v6prefix": "fe80::%eth0", "length": 64},
+			{"v4prefix": "200.160.0.0", "length": 20},
+			{"v6prefix": "2001:0db8:0000::", "length": 32}
+		]}`, "200.160.2.3")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := []string{"200.160.0.0/20", "2001:db8::/32"}
+	if !reflect.DeepEqual(info.CIDRs, want) {
+		t.Errorf("CIDRs = %q, want %q", info.CIDRs, want)
+	}
+	if info.CIDR != "2001:db8::/32" {
+		t.Errorf("CIDR = %q, want the last valid entry", info.CIDR)
+	}
+}

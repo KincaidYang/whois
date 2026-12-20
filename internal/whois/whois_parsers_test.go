@@ -2,7 +2,9 @@ package whois
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1067,5 +1069,72 @@ func TestParseWhoisResponseCN_NotFound(t *testing.T) {
 	_, err := ParseWhoisResponseCN("No matching record.\r\n", "notfound.cn")
 	if !errors.Is(err, utils.ErrDomainNotFound) {
 		t.Errorf("expected ErrDomainNotFound, got %v", err)
+	}
+}
+
+// TestParseWhoisResponseRU_NameserverGlue covers in-bailiwick nameservers,
+// which .ru prints with their glue addresses on the same line
+// ("ns5.nic.ru. 31.177.67.100, 2a02:..."): only the host name belongs in
+// the nameserver list.
+func TestParseWhoisResponseRU_NameserverGlue(t *testing.T) {
+	response := "domain:        NIC.RU\n" +
+		"nserver:       ns5.nic.ru. 31.177.67.100, 2a02:2090:e800:9000:31:177:67:100\n" +
+		"nserver:       ns9.nic.ru. 31.177.85.186\n" +
+		"nserver:       ns.example.net.\n" +
+		"state:         REGISTERED, DELEGATED, VERIFIED\n" +
+		"registrar:     RU-CENTER-RU\n" +
+		"created:       1997-11-28T00:00:00Z\n" +
+		"paid-till:     2027-12-01T00:00:00Z\n"
+	info, err := ParseWhoisResponseRU(response, "nic.ru")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := []string{"ns5.nic.ru", "ns9.nic.ru", "ns.example.net"}
+	if !slices.Equal(info.Nameservers, want) {
+		t.Errorf("Nameservers: got %q, want %q", info.Nameservers, want)
+	}
+}
+
+// TestParseWhoisResponseJP_EmptyNameServer covers a "[Name Server]" line with
+// no value: the pattern used to run on into the next line and list its
+// first token ("[Signing") as a nameserver.
+func TestParseWhoisResponseJP_EmptyNameServer(t *testing.T) {
+	response := `[Domain Name] EXAMPLE.JP
+[Registrant] Example JP Corp
+[Name Server]
+[Signing Key]
+[登録年月日] 2010/03/01
+[有効期限] 2026/03/01
+[状態] Active`
+	info, err := ParseWhoisResponseJP(response, "example.jp")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(info.Nameservers) != 0 {
+		t.Errorf("Nameservers: got %q, want none", info.Nameservers)
+	}
+}
+
+// TestParseWhoisCRLF verifies values captured to the end of a line carry no
+// "\r" when a registry answers with CRLF line endings.
+func TestParseWhoisCRLF(t *testing.T) {
+	response := "Domain Name: example.cn\r\n" +
+		"ROID: 20030312s10001s00012345-cn\r\n" +
+		"Domain Status: ok\r\n" +
+		"Registrant: Example Ltd\r\n" +
+		"Sponsoring Registrar: Alibaba Cloud Computing Co., Ltd.\r\n" +
+		"Name Server: ns1.example.cn\r\n" +
+		"Registration Time: 2003-03-17 12:20:05\r\n" +
+		"Expiration Time: 2030-03-17 12:48:36\r\n" +
+		"DNSSEC: unsigned\r\n"
+	info, err := ParseWhoisResponseCN(response, "example.cn")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if info.Registrar != "Alibaba Cloud Computing Co., Ltd." {
+		t.Errorf("Registrar: got %q", info.Registrar)
+	}
+	if strings.Contains(fmt.Sprintf("%+v", info), "\r") {
+		t.Errorf("a parsed value still holds a carriage return: %+v", info)
 	}
 }

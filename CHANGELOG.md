@@ -84,6 +84,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fake-IP ranges `100.64.0.0/10` and `198.18.0.0/15`, and the NAT64
   local-use prefix `64:ff9b:1::/48` (whose IPv4 layout depends on the local
   gateway), stay allowed.
+- `.ru`/`.su` nameservers in their own domain no longer include their glue
+  addresses: `ns5.nic.ru. 31.177.67.100, 2a02:…` came out as one
+  "nameserver".
+- A `.jp` record with an empty `[Name Server]` line no longer lists the next
+  line's first word (`[signing`) as a nameserver.
+- WHOIS replies with CRLF line endings no longer leave a `\r` at the end of
+  parsed values, such as the `.cn` registrar; every parser now drops
+  carriage returns first, as half of them already did.
+- A registry's `Retry-After` is read as RFC 9110 delay-seconds, digits only.
+  A signed value was accepted, and `-9223372037` overflowed into a one-hour
+  back-off.
+- RDAP `cidr0_cidrs` entries whose prefix is not an address of the family
+  its field names are dropped (`"v4prefix": "bogus"` came out as
+  `bogus/24`). Valid prefixes are printed in canonical form
+  (`2001:0db8:0000::` as `2001:db8::`).
 - A configuration that was meant to set API keys but decoded with none no
   longer starts the service without authentication. `auth.keys` entries that
   are empty (`keys: [null]`, or a list item left blank) used to be dropped,
