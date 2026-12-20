@@ -4,7 +4,9 @@
 
 ## 介绍
 基于 Golang 实现的域名 Whois 查询工具，支持所有允许公开查询的 TLD 后缀的域名、IPv4/v6、ASN 的 Whois 信息查询。
-根据 ICANN 《通用顶级域名注册数据临时政策细则（Temporary Specification for gTLD Registration Data）》和欧盟《通用数据保护条例》合规要求，在查询域名信息时，程序只返回了部分必要的信息（详见下方返回结果示例），不会返回所有者的`联系方式`、`地址`、`电话`、`邮箱`等字段。
+根据 ICANN 《通用顶级域名注册数据临时政策细则（Temporary Specification for gTLD Registration Data）》和欧盟《通用数据保护条例》合规要求，程序解析后返回的域名信息只包含部分必要字段（详见下方返回结果示例），不包含所有者的`联系方式`、`地址`、`电话`、`邮箱`等字段。
+
+例外：程序尚未适配解析的 ccTLD（返回 `"unparsed": true`）以及使用 `?raw=1` 的查询，会原样返回注册局公开发布的 WHOIS 原文，其中是否包含上述个人信息取决于该注册局的公开政策。
 
 演示站点：
 - [https://whois.ddnsip.cn](https://whois.ddnsip.cn)
@@ -13,12 +15,14 @@
 ## 使用方法
 ### Docker部署
 ```bash
+# 创建专用网络：Redis 只在该网络内可访问，不对宿主机暴露端口
+docker network create whois
 # 安装 Redis
-docker run -d --name redis -p 6379:6379 redis:latest
+docker run -d --name redis --network whois redis:latest
 # 运行 whois
-docker run -d --name whois -p 8043:8043 --link redis:redis jinzeyang/whois
+docker run -d --name whois --network whois -p 8043:8043 jinzeyang/whois
 # 运行 whois（大陆推荐）
-docker run -d --name whois -p 8043:8043 --link redis:redis docker.cnb.cool/kincaidyang/whois
+docker run -d --name whois --network whois -p 8043:8043 docker.cnb.cool/kincaidyang/whois
 ```
 
 ### 下载
@@ -122,7 +126,7 @@ mcp:
 | `WHOIS_BATCH_MAX_ITEMS` | `batch.maxItems` | `10` | 单批最多查询条数 |
 | `WHOIS_MCP_LOCALHOST_PROTECTION` | `mcp.localhostProtection` | `false` | `true`/`1` 启用 /mcp 的 DNS rebinding 保护 |
 
-布尔型变量只认 `true` 和 `1`，其余值视为 `false`。数值型变量解析失败时静默忽略并沿用配置文件/默认值。
+布尔型变量接受 `true`/`1` 和 `false`/`0`（不区分大小写），数值型变量会先去掉首尾空白。无法识别的值会记录一条警告，并沿用配置文件/默认值。
 
 纯环境变量部署示例（不挂载配置文件）：
 
@@ -131,7 +135,7 @@ docker run -d --name whois -p 8043:8043 \
   -e WHOIS_REDIS_ADDR=redis:6379 \
   -e WHOIS_BOOTSTRAP_INTERVAL=86400 \
   -e WHOIS_AUTH_KEYS=secret1,secret2 \
-  --link redis:redis jinzeyang/whois
+  --network whois jinzeyang/whois
 ```
 
 **配置说明：**

@@ -318,7 +318,7 @@ func load() {
 			// Without localhost protection the /mcp endpoint has no
 			// DNS-rebinding guard, so a browser that can reach the address can
 			// drive it — only safe behind a trusted proxy or on a private net.
-			slog.Warn("no API key authentication configured and /mcp DNS-rebinding protection is off: this instance accepts requests from anyone who can reach it; set auth.keys (with rateLimit) for public deployments, or enable mcp.localhostprotection when not behind a trusted reverse proxy")
+			slog.Warn("no API key authentication configured and /mcp DNS-rebinding protection is off: this instance accepts requests from anyone who can reach it; set auth.keys (with rateLimit) for public deployments, or enable mcp.localhostProtection when not behind a trusted reverse proxy")
 		}
 	}
 }
