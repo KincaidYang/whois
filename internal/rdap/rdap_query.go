@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -52,6 +53,8 @@ func initProxy() {
 				Timeout: config.HttpClient.Timeout,
 				Transport: &http.Transport{
 					Proxy:               http.ProxyURL(proxyURL),
+					DialContext:         (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+					TLSHandshakeTimeout: config.TLSHandshakeTimeout,
 					MaxIdleConns:        100,
 					MaxIdleConnsPerHost: 10,
 					IdleConnTimeout:     90 * time.Second,
