@@ -37,6 +37,34 @@ func TestBlocked(t *testing.T) {
 		"64:ff9b::6464:64c8": true,  // 100.100.100.200
 		"64:ff9b::808:808":   false, // 8.8.8.8: NAT64 to the public internet keeps working
 		"64:ff9b::6440:1":    false, // 100.64.0.1
+		// The rest of IANA's not-globally-reachable blocks.
+		"0.1.2.3":         true,  // "this network"
+		"192.0.0.8":       true,  // IETF protocol assignments
+		"192.0.2.1":       true,  // documentation
+		"198.51.100.1":    true,  // documentation
+		"203.0.113.255":   true,  // documentation
+		"240.0.0.1":       true,  // reserved
+		"255.255.255.255": true,  // limited broadcast
+		"100::1":          true,  // discard only
+		"2001:db8::1":     true,  // documentation
+		"3fff::1":         true,  // documentation
+		"5f00::1":         true,  // SRv6 SIDs
+		"2001::1":         true,  // Teredo
+		"2001:2::1":       true,  // benchmarking
+		"198.19.255.255":  false, // benchmarking, but a fake-IP range
+		// Globally reachable blocks inside those stay allowed.
+		"192.0.0.9":     false, // PCP anycast
+		"2001:4:112::1": false, // AS112-v6
+		"2001:20::1":    false, // ORCHIDv2
+		// The NAT64 local-use prefix is left alone: its IPv4 layout depends
+		// on the gateway's prefix length. Here a /56 one reaching 8.8.8.8,
+		// whose last 32 bits read as 0.0.0.0.
+		"64:ff9b:1:108:8:808::": false,
+		// 6to4 is judged by the IPv4 address it reaches.
+		"2002:a00:1::1":   true,  // 6to4 site 10.0.0.1
+		"2002:7f00:1::1":  true,  // 6to4 site 127.0.0.1
+		"2002:808:808::1": false, // 6to4 site 8.8.8.8
+		"fe80::1%eth0":    true,  // a zone doesn't hide a link-local address
 	}
 	for s, want := range cases {
 		if got := blocked(netip.MustParseAddr(s)); got != want {
