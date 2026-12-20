@@ -214,14 +214,19 @@ func buildRDAP(ctx context.Context, dir string) (built rdapTable, err error) {
 	if err != nil {
 		return built, err
 	}
-	custom, err := parseStringMap(filepath.Join(dir, "rdap_servers_custom.go"), "customRdapServers")
+	customPath := filepath.Join(dir, "rdap_servers_custom.go")
+	custom, err := parseStringMap(customPath, "customRdapServers")
+	if err != nil {
+		return built, err
+	}
+	errata, err := parseStringMap(customPath, "ianaRdapErrata")
 	if err != nil {
 		return built, err
 	}
 
 	var summary strings.Builder
 	writeDiff(&summary, "rdap_servers.go", old, fresh)
-	built.collisions = writeCollisions(&summary, custom, fresh)
+	built.collisions = writeCollisions(&summary, custom, errata, fresh)
 	built.table = table{path: path, src: src, summary: summary.String()}
 	return built, nil
 }
@@ -552,13 +557,17 @@ func writeList(summary *strings.Builder, title string, items []string) {
 
 // writeCollisions reports custom RDAP entries that IANA now publishes itself.
 // Custom entries win over both the baseline and live IANA data, so a stale one
-// keeps overriding the registry's own answer indefinitely.
-func writeCollisions(summary *strings.Builder, custom, fresh map[string]string) bool {
+// keeps overriding the registry's own answer indefinitely. An entry that
+// corrects a known IANA error is not reported while IANA still publishes the
+// exact wrong URL recorded in errata.
+func writeCollisions(summary *strings.Builder, custom, errata, fresh map[string]string) bool {
 	var redundant, conflicting []string
 	for key, url := range custom {
 		ianaURL, ok := fresh[key]
 		switch {
 		case !ok:
+			continue
+		case errata[key] == ianaURL:
 			continue
 		case ianaURL == url:
 			redundant = append(redundant, fmt.Sprintf("`%s` → %s", key, url))

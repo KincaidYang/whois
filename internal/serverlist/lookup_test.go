@@ -128,3 +128,31 @@ func TestUpdateFromIANA(t *testing.T) {
 		t.Errorf("after restore: got %q, want %q", restored, original)
 	}
 }
+
+// TestIANARdapErrata checks that every recorded IANA error has a custom entry
+// that replaces it, and that the correction survives a refresh that brings
+// the wrong URL back from IANA.
+func TestIANARdapErrata(t *testing.T) {
+	if len(ianaRdapErrata) == 0 {
+		t.Skip("no IANA errata recorded")
+	}
+	fake := make(map[string]string, len(ianaRdapErrata))
+	for tld, wrong := range ianaRdapErrata {
+		custom, ok := customRdapServers[tld]
+		if !ok {
+			t.Errorf("%s: listed in ianaRdapErrata without a custom entry", tld)
+			continue
+		}
+		if custom == wrong {
+			t.Errorf("%s: custom entry is the wrong IANA URL %s", tld, wrong)
+		}
+		fake[tld] = wrong
+	}
+	t.Cleanup(func() { UpdateFromIANA(compiledRdapServers) })
+	UpdateFromIANA(fake)
+	for tld := range ianaRdapErrata {
+		if got, ok := LookupRdapServer(tld); !ok || got != customRdapServers[tld] {
+			t.Errorf("%s: LookupRdapServer = %q, %v; want %q", tld, got, ok, customRdapServers[tld])
+		}
+	}
+}
