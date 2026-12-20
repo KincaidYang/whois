@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"crypto/tls"
 	"log/slog"
 	"net"
 	"net/http"
@@ -707,5 +708,36 @@ func TestHttpClientTLSHandshakeTimeout(t *testing.T) {
 	}
 	if tr.TLSHandshakeTimeout != TLSHandshakeTimeout || TLSHandshakeTimeout <= 0 {
 		t.Errorf("TLSHandshakeTimeout = %v, want %v", tr.TLSHandshakeTimeout, TLSHandshakeTimeout)
+	}
+}
+
+// TestRedisOptions verifies the Redis client settings derived from the
+// configuration: none without an address, the configured credentials, and
+// TLS (at least 1.2) only when enabled.
+func TestRedisOptions(t *testing.T) {
+	var cfg Config
+	if opts := redisOptions(&cfg); opts != nil {
+		t.Fatalf("empty redis.addr: got options %+v, want nil (Redis disabled)", opts)
+	}
+
+	cfg.Redis.Addr = "redis:6379"
+	cfg.Redis.Password = "secret"
+	cfg.Redis.DB = 2
+	opts := redisOptions(&cfg)
+	if opts == nil || opts.Addr != "redis:6379" || opts.Password != "secret" || opts.DB != 2 {
+		t.Fatalf("got %+v, want the configured address, password and DB", opts)
+	}
+	if opts.TLSConfig != nil {
+		t.Error("TLS configured although redis.tls is off")
+	}
+	if opts.DialTimeout <= 0 || opts.ReadTimeout <= 0 || opts.WriteTimeout <= 0 || opts.PoolTimeout <= 0 {
+		t.Errorf("every Redis timeout must be bounded, got %+v", opts)
+	}
+
+	cfg.Redis.TLS = true
+	cfg.Redis.TLSSkipVerify = true
+	opts = redisOptions(&cfg)
+	if opts.TLSConfig == nil || opts.TLSConfig.MinVersion != tls.VersionTLS12 || !opts.TLSConfig.InsecureSkipVerify {
+		t.Errorf("redis.tls with tlsSkipVerify: got %+v", opts.TLSConfig)
 	}
 }

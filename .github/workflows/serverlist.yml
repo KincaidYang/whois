@@ -33,8 +33,11 @@ jobs:
       - name: Regenerate
         id: generate
         run: |
+          # Built first and run directly: `go run` reports any non-zero exit
+          # of the program as 1, which would hide exit code 3 below.
+          go build -o "$RUNNER_TEMP/genserverlist" ./tools/genserverlist
           set +e
-          go run ./tools/genserverlist -summary "$RUNNER_TEMP/summary.md"
+          "$RUNNER_TEMP/genserverlist" -summary "$RUNNER_TEMP/summary.md"
           status=$?
           set -e
           if [ -f "$RUNNER_TEMP/summary.md" ]; then
