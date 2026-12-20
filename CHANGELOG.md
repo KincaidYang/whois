@@ -75,6 +75,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the repository's configuration, which points at `127.0.0.1:6379`, so on a
   machine running Redis there the tests wrote their stand-in results into
   the real `whois:v1:` cache.
+- A batch (`POST /batch`, the MCP `whois_batch_lookup` tool, or a JSON-RPC
+  batch of tool calls) refused for lack of rate-limit budget now gets a
+  `Retry-After` it can actually succeed at. The wait covered only the
+  batch's extra items, but every attempt is also charged one token for the
+  request itself, which can't be given back, so a client that followed
+  `Retry-After` was refused again each time. A batch one item larger than the
+  key's whole per-minute budget is now refused as too large instead of being
+  told to retry.
+- AS2043 and AS2047 resolve to RIPE NCC's RDAP server. IANA lists them as
+  single numbers rather than ranges, and those entries were skipped, so both
+  ASNs answered 404.
+- A not-found or denied answer served from the negative cache is now the
+  same problem document as the live one. The denied case used to change its
+  title from "The registry denied the query" to "Access forbidden", and both
+  repeated the title in `detail`.
 - `.sn` domain lookups return the registry's data again. IANA's bootstrap
   lists `https://rdap.nic.sn/whois43/`, a gateway that returns WHOIS text
   wrapped in JSON rather than an RDAP object, so `.sn` queries came back empty

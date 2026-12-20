@@ -402,6 +402,30 @@ func TestRejectedToolCallsAreMetered(t *testing.T) {
 	if got := counter(toolTypeBatch, "429"); got != batchBefore+1 {
 		t.Errorf("over-budget 429 count = %v, want %v", got, batchBefore+1)
 	}
+
+	// A batch that fits the budget but not what is left of it now is told
+	// when to retry. Both tokens are gone (an earlier request, and the one
+	// withAuth takes for this one); the retry needs both back, 30s each.
+	client = &config.AuthClient{
+		Key:       "pair",
+		Name:      "pair",
+		RateLimit: 2,
+		Limiter:   rate.NewLimiter(rate.Limit(2)/60, 2),
+	}
+	client.Limiter.AllowN(time.Now(), 2)
+	ctx = config.WithAuthClient(context.Background(), client)
+
+	batchBefore = counter(toolTypeBatch, "429")
+	result, _, err = whoisBatchLookup(ctx, nil, &BatchInput{Queries: []string{"a.cn", "b.cn"}})
+	if err != nil {
+		t.Fatalf("short-budget batch: %v", err)
+	}
+	if !result.IsError || !strings.Contains(toolText(t, result), "retry in 1m0s") {
+		t.Errorf("expected a retry-in-a-minute rejection, got: %s", toolText(t, result))
+	}
+	if got := counter(toolTypeBatch, "429"); got != batchBefore+1 {
+		t.Errorf("short-budget 429 count = %v, want %v", got, batchBefore+1)
+	}
 }
 
 // TestDisconnectReleasesConcurrencySlot verifies that when a client using

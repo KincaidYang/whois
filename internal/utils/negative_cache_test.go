@@ -78,3 +78,29 @@ func TestIsNegativeCacheHit_RealData(t *testing.T) {
 		t.Error("real WHOIS text must not be treated as a negative hit")
 	}
 }
+
+// TestNegativeCacheHitMatchesLiveResponse verifies a cached not-found or
+// denied answer is the same problem document the live query returned: the
+// title used to differ ("Access forbidden" from cache, "The registry denied
+// the query" live), while clients are told type and title are stable.
+func TestNegativeCacheHitMatchesLiveResponse(t *testing.T) {
+	for _, err := range []error{ErrResourceNotFound, ErrQueryDenied} {
+		live := httptest.NewRecorder()
+		HandleQueryError(context.Background(), live, err)
+
+		kind, ok := negativeKindForError(err)
+		if !ok {
+			t.Fatalf("%v: not a negative-cacheable error", err)
+		}
+		cached := httptest.NewRecorder()
+		if !IsNegativeCacheHit(cached, negativeCachePrefix+kind) {
+			t.Fatalf("%v: marker not recognised", err)
+		}
+
+		if cached.Code != live.Code || cached.Body.String() != live.Body.String() ||
+			cached.Header().Get("Content-Type") != live.Header().Get("Content-Type") {
+			t.Errorf("%v: cached answer differs from the live one\n live:   %d %s\n cached: %d %s",
+				err, live.Code, live.Body.String(), cached.Code, cached.Body.String())
+		}
+	}
+}

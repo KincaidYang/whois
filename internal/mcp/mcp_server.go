@@ -142,17 +142,14 @@ func whoisBatchLookup(ctx context.Context, _ *mcp.CallToolRequest, input *BatchI
 		<-config.ConcurrencyLimiter
 	}()
 
-	if client := config.AuthClientFromContext(ctx); client != nil && client.Limiter != nil && len(input.Queries) > 1 {
-		reservation := client.Limiter.ReserveN(time.Now(), len(input.Queries)-1)
-		if !reservation.OK() {
-			countTool(toolTypeBatch, http.StatusTooManyRequests)
-			return errorResult("The batch exceeds the API key's per-minute request budget; reduce the batch size"), nil, nil
-		}
-		if delay := reservation.Delay(); delay > 0 {
-			reservation.Cancel()
-			countTool(toolTypeBatch, http.StatusTooManyRequests)
-			return errorResult("The API key's request budget is exhausted; retry in " + delay.Round(time.Second).String()), nil, nil
-		}
+	retryAfter, tooLarge := config.AuthClientFromContext(ctx).ChargeBatch(time.Now(), len(input.Queries))
+	switch {
+	case tooLarge:
+		countTool(toolTypeBatch, http.StatusTooManyRequests)
+		return errorResult("The batch exceeds the API key's per-minute request budget; reduce the batch size"), nil, nil
+	case retryAfter > 0:
+		countTool(toolTypeBatch, http.StatusTooManyRequests)
+		return errorResult("The API key's request budget is exhausted; retry in " + retryAfter.Round(time.Second).String()), nil, nil
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, config.RequestTimeout)

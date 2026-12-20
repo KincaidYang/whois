@@ -161,6 +161,35 @@ type AuthClient struct {
 	Limiter *rate.Limiter
 }
 
+// ChargeBatch charges a request for n queries the tokens it owes beyond the
+// one withAuth already took, so a batch costs as much as the same queries
+// sent one by one. It reports tooLarge when n exceeds the key's whole
+// per-minute budget, which no wait would make room for, and otherwise a
+// positive retryAfter when the budget is short right now.
+//
+// retryAfter covers all n tokens. The one withAuth took cannot be given
+// back (rate.Reservation.Cancel restores nothing for a reservation that is
+// already due), and the retry will be charged one again, so the wait for
+// just the remaining n-1 would always leave the retry one token short.
+func (c *AuthClient) ChargeBatch(now time.Time, n int) (retryAfter time.Duration, tooLarge bool) {
+	if c == nil || c.Limiter == nil || n <= 1 {
+		return 0, false
+	}
+	if n > c.Limiter.Burst() {
+		return 0, true
+	}
+	// n-1 < burst, so the reservation is always granted; the question is
+	// only how long it would have to wait.
+	reservation := c.Limiter.ReserveN(now, n-1)
+	delay := reservation.DelayFrom(now)
+	if delay <= 0 {
+		return 0, false
+	}
+	reservation.CancelAt(now)
+	perToken := time.Duration(float64(time.Second) / float64(c.Limiter.Limit()))
+	return delay + perToken, false
+}
+
 // UserAgent identifies this service to upstream registries and IANA, so an
 // operator there can tell what is querying them and where to report a
 // problem, instead of seeing Go's anonymous default.

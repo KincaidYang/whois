@@ -111,17 +111,14 @@ func HandleBatch(ctx context.Context, w http.ResponseWriter, r *http.Request) {
 	// The auth middleware charged one rate-limit token for the request;
 	// charge the remaining N-1 so a batch costs as many tokens as the same
 	// queries sent one by one, and the per-key limit cannot be bypassed.
-	if client := config.AuthClientFromContext(ctx); client != nil && client.Limiter != nil && len(req.Queries) > 1 {
-		reservation := client.Limiter.ReserveN(time.Now(), len(req.Queries)-1)
-		if !reservation.OK() {
-			utils.WriteRateLimitedBatch(w)
-			return
-		}
-		if delay := reservation.Delay(); delay > 0 {
-			reservation.Cancel()
-			utils.WriteRateLimitedAfter(w, delay)
-			return
-		}
+	retryAfter, tooLarge := config.AuthClientFromContext(ctx).ChargeBatch(time.Now(), len(req.Queries))
+	switch {
+	case tooLarge:
+		utils.WriteRateLimitedBatch(w)
+		return
+	case retryAfter > 0:
+		utils.WriteRateLimitedAfter(w, retryAfter)
+		return
 	}
 
 	results := RunBatch(ctx, req.Queries)
