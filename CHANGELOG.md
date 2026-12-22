@@ -13,6 +13,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- `lastUpdateOfRdapDb` is only returned when the registry states when its
+  database was last updated. For `.cn`, `.hk`, `.mo`, `.jp`, `.eu` and their
+  IDN equivalents, whose WHOIS replies don't, it held the time of the query
+  instead; it is now left out, as RDAP results already did. The README and the
+  OpenAPI document describe the field.
+
 ## [1.7.0] - 2026-12-22
 
 ### Added

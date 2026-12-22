@@ -318,9 +318,6 @@ func ParseWhoisResponseCN(response string, domain string) (model.DomainInfo, err
 		domainInfo.Status = model.CleanStatus(domainInfo.Status)
 	}
 
-	// 设置数据库更新时间为数据处理时间
-	domainInfo.LastUpdateOfRdapDb = time.Now().UTC().Format(time.RFC3339)
-
 	if domainInfo.Registrar == "" || domainInfo.RegistrationDate == "" || domainInfo.ExpirationDate == "" {
 		return model.DomainInfo{}, notFoundOr(response, markerCN, markerCNReserved)
 	}
@@ -370,9 +367,6 @@ func ParseWhoisResponseHK(response string, domain string) (model.DomainInfo, err
 	if len(matchDomainStatus) > 1 {
 		domainInfo.Status = model.CleanStatus([]string{matchDomainStatus[1]})
 	}
-
-	// 设置数据库更新时间为数据处理时间
-	domainInfo.LastUpdateOfRdapDb = time.Now().UTC().Format(time.RFC3339)
 
 	if domainInfo.Registrar == "" || domainInfo.RegistrationDate == "" || domainInfo.ExpirationDate == "" {
 		return model.DomainInfo{}, notFoundOr(response, markerHK, markerHKReserved)
@@ -427,9 +421,6 @@ func ParseWhoisResponseTW(response string, domain string) (model.DomainInfo, err
 	if len(matchDNSSEC) > 1 {
 		domainInfo.SecureDNS = secureDNSFromString(matchDNSSEC[1])
 	}
-
-	// 设置数据库更新时间为数据处理时间
-	domainInfo.LastUpdateOfRdapDb = time.Now().UTC().Format(time.RFC3339)
 
 	if domainInfo.Registrar == "" || domainInfo.RegistrationDate == "" || domainInfo.ExpirationDate == "" {
 		return model.DomainInfo{}, notFoundOr(response, markerTW)
@@ -686,9 +677,6 @@ func ParseWhoisResponseMO(response string, domain string) (model.DomainInfo, err
 		nameServers := strings.Split(strings.TrimSpace(matchNameServers[1]), "\n")
 		domainInfo.Nameservers = lowerAll(nameServers)
 	}
-
-	// 设置数据库更新时间为数据处理时间
-	domainInfo.LastUpdateOfRdapDb = time.Now().UTC().Format(time.RFC3339)
 
 	if domainInfo.RegistrationDate == "" || domainInfo.ExpirationDate == "" {
 		return model.DomainInfo{}, notFoundOr(response, markerMO)
@@ -995,9 +983,6 @@ func ParseWhoisResponseJP(response string, domain string) (model.DomainInfo, err
 		domainInfo.LastChangedDate = normDate(dateStr, zoneJST)
 	}
 
-	// 设置数据库更新时间为当前时间
-	domainInfo.LastUpdateOfRdapDb = time.Now().UTC().Format(time.RFC3339)
-
 	// JPRS leaves the registration date empty for older organizational names
 	// (nic.ad.jp, u-tokyo.ac.jp) and both dates empty for reserved ones
 	// (example.co.jp), so missing dates alone don't make a reply unreadable:
@@ -1053,9 +1038,6 @@ func ParseWhoisResponseEU(response string, domain string) (model.DomainInfo, err
 	// 解析 DNSSEC：已签名时响应携带 "Keys:" 公钥块，未签名时整块缺失
 	domainInfo.SecureDNS = &model.SecureDNS{DelegationSigned: reEUKeys.MatchString(response)}
 
-	// 设置数据库更新时间为数据处理时间
-	domainInfo.LastUpdateOfRdapDb = time.Now().UTC().Format(time.RFC3339)
-
 	if domainInfo.Registrar == "" {
 		return model.DomainInfo{}, notFoundOr(response)
 	}
@@ -1107,9 +1089,6 @@ func ParseWhoisResponseKR(response string, domain string) (model.DomainInfo, err
 	if dnssec := matchFirstGroup(reKRDNSSEC, response, nil); dnssec != "" {
 		domainInfo.SecureDNS = secureDNSFromString(dnssec)
 	}
-
-	// 设置数据库更新时间为数据处理时间
-	domainInfo.LastUpdateOfRdapDb = time.Now().UTC().Format(time.RFC3339)
 
 	// 注册资格受限的域名（如 nic.kr）不返回任何字段，与未注册同样处理；
 	// 其他缺字段的响应（限流、维护等）不当作未注册

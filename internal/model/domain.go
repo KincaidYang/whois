@@ -46,14 +46,18 @@ type DomainInfo struct {
 	// where JPRS itself is the sole registry-registrar). It must not be
 	// confused with Registrar, which names the entity providing registration
 	// service.
-	Registrant         string     `json:"registrant,omitempty"`
-	Status             []string   `json:"status"`
-	RegistrationDate   string     `json:"registrationDate,omitempty"`
-	ExpirationDate     string     `json:"expirationDate,omitempty"`
-	LastChangedDate    string     `json:"lastChangedDate,omitempty"`
-	Nameservers        []string   `json:"nameservers"`
-	SecureDNS          *SecureDNS `json:"secureDNS,omitempty"`
-	LastUpdateOfRdapDb string     `json:"lastUpdateOfRdapDb,omitempty"`
+	Registrant       string     `json:"registrant,omitempty"`
+	Status           []string   `json:"status"`
+	RegistrationDate string     `json:"registrationDate,omitempty"`
+	ExpirationDate   string     `json:"expirationDate,omitempty"`
+	LastChangedDate  string     `json:"lastChangedDate,omitempty"`
+	Nameservers      []string   `json:"nameservers"`
+	SecureDNS        *SecureDNS `json:"secureDNS,omitempty"`
+	// LastUpdateOfRdapDb is when the registry last updated its database, as
+	// the registry states it (the RDAP "last update of RDAP database" event or
+	// the WHOIS reply's own line). Left empty when it states none: the time of
+	// the query must not stand in for it.
+	LastUpdateOfRdapDb string `json:"lastUpdateOfRdapDb,omitempty"`
 
 	// Unparsed and RawText are set when no parser exists for the TLD: the
 	// registry's WHOIS text is returned verbatim instead of parsed fields.
