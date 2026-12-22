@@ -39,13 +39,6 @@ Domain Status: active`
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	// Validate that LastUpdateOfRdapDb is a valid RFC3339 timestamp
-	if _, err := time.Parse(time.RFC3339, domainInfo.LastUpdateOfRdapDb); err != nil {
-		t.Errorf("LastUpdateOfRdapDb is not a valid RFC3339 timestamp: %v", domainInfo.LastUpdateOfRdapDb)
-	}
-
-	// Ignore LastUpdateOfRdapDb field for comparison
-	domainInfo.LastUpdateOfRdapDb = ""
 	if !reflect.DeepEqual(domainInfo, expected) {
 		t.Errorf("expected %+v, got %+v", expected, domainInfo)
 	}
@@ -643,10 +636,6 @@ Please visit www.eurid.eu for more info.
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if _, err := time.Parse(time.RFC3339, domainInfo.LastUpdateOfRdapDb); err != nil {
-		t.Errorf("LastUpdateOfRdapDb is not a valid RFC3339 timestamp: %v", domainInfo.LastUpdateOfRdapDb)
-	}
-	domainInfo.LastUpdateOfRdapDb = ""
 	if !reflect.DeepEqual(domainInfo, expected) {
 		t.Errorf("expected %+v, got %+v", expected, domainInfo)
 	}
@@ -756,10 +745,6 @@ Secondary Name Server
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if _, err := time.Parse(time.RFC3339, domainInfo.LastUpdateOfRdapDb); err != nil {
-		t.Errorf("LastUpdateOfRdapDb is not a valid RFC3339 timestamp: %v", domainInfo.LastUpdateOfRdapDb)
-	}
-	domainInfo.LastUpdateOfRdapDb = ""
 	if !reflect.DeepEqual(domainInfo, expected) {
 		t.Errorf("expected %+v, got %+v", expected, domainInfo)
 	}
@@ -1197,5 +1182,26 @@ func TestParseWhoisReservedNames(t *testing.T) {
 	_, err = ParseWhoisResponseHK("This domain is currently not available for registration. Please select other domain. \r\n", "www.hk")
 	if !errors.Is(err, utils.ErrDomainNotFound) {
 		t.Errorf("hk: err = %v, want ErrDomainNotFound", err)
+	}
+}
+
+// TestParseWhoisNoInventedUpdateTime verifies lastUpdateOfRdapDb stays empty
+// for registries whose WHOIS replies state no database update time. It used to
+// carry the time of the query, which reads as if the registry had said so.
+func TestParseWhoisNoInventedUpdateTime(t *testing.T) {
+	for name, tc := range map[string]struct {
+		parse    func(string, string) (model.DomainInfo, error)
+		response string
+	}{
+		"example.cn": {ParseWhoisResponseCN, "Domain Name: example.cn\nSponsoring Registrar: Example\nRegistration Time: 2003-03-17 12:20:05\nExpiration Time: 2027-03-17 12:48:36\n"},
+		"example.jp": {ParseWhoisResponseJP, "[Domain Name]  EXAMPLE.JP\n[登録年月日]  2001/02/02\n[有効期限]  2027/02/28\n[最終更新]  2026/03/01 01:05:03 (JST)\n"},
+		"example.eu": {ParseWhoisResponseEU, "Domain: example.eu\n\nRegistrar:\n        Name: Example\n"},
+	} {
+		info, err := tc.parse(tc.response, name)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+		} else if info.LastUpdateOfRdapDb != "" {
+			t.Errorf("%s: lastUpdateOfRdapDb = %q, want empty", name, info.LastUpdateOfRdapDb)
+		}
 	}
 }

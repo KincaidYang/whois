@@ -917,7 +917,8 @@
             "$ref": "#/components/schemas/SecureDNS"
           },
           "lastUpdateOfRdapDb": {
-            "type": "string"
+            "type": "string",
+            "description": "When the registry last updated its RDAP or WHOIS database, as stated in its answer. Absent when the registry does not state it."
           },
           "unparsed": {
             "type": "boolean",
