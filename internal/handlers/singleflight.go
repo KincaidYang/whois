@@ -107,6 +107,7 @@ const refreshFlightPrefix = "refresh\x00"
 // cache writes), not just for their former callers.
 func dedupedQuery(ctx context.Context, key string, refresh bool, fn func(context.Context) (queryOutcome, error)) (queryOutcome, error) {
 	if ctx.Value(noUpstreamKey{}) != nil {
+		slog.WarnContext(ctx, "rate limit reached", "key", key)
 		return queryOutcome{}, utils.ErrTooManyRequests
 	}
 

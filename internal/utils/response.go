@@ -130,7 +130,6 @@ func HandleQueryError(ctx context.Context, w http.ResponseWriter, err error) {
 			"The registry is rate limiting queries",
 			"The upstream registry is temporarily refusing queries from this instance. Retry later.")
 	case errors.Is(err, ErrTooManyRequests):
-		slog.WarnContext(ctx, "rate limit reached")
 		WriteRateLimited(w)
 	case errors.Is(err, ErrUpstreamBusy):
 		slog.WarnContext(ctx, "upstream limit reached", "err", err)
