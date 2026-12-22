@@ -1115,30 +1115,6 @@ func TestParseWhoisResponseJP_EmptyNameServer(t *testing.T) {
 	}
 }
 
-// TestParseWhoisCRLF verifies values captured to the end of a line carry no
-// "\r" when a registry answers with CRLF line endings.
-func TestParseWhoisCRLF(t *testing.T) {
-	response := "Domain Name: example.cn\r\n" +
-		"ROID: 20030312s10001s00012345-cn\r\n" +
-		"Domain Status: ok\r\n" +
-		"Registrant: Example Ltd\r\n" +
-		"Sponsoring Registrar: Alibaba Cloud Computing Co., Ltd.\r\n" +
-		"Name Server: ns1.example.cn\r\n" +
-		"Registration Time: 2003-03-17 12:20:05\r\n" +
-		"Expiration Time: 2030-03-17 12:48:36\r\n" +
-		"DNSSEC: unsigned\r\n"
-	info, err := ParseWhoisResponseCN(response, "example.cn")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if info.Registrar != "Alibaba Cloud Computing Co., Ltd." {
-		t.Errorf("Registrar: got %q", info.Registrar)
-	}
-	if strings.Contains(fmt.Sprintf("%+v", info), "\r") {
-		t.Errorf("a parsed value still holds a carriage return: %+v", info)
-	}
-}
-
 // TestParseWhoisResponseJP_EmptyDates covers records whose dates JPRS leaves
 // empty (excerpts of live answers). The date patterns used to run on into the
 // next line, so nic.ad.jp got the connection date's label and value as its
@@ -1182,5 +1158,29 @@ s. [署名鍵]
 	_, err = ParseWhoisResponseJP("a. [ドメイン名]                 NIC.AD.JP\n[状態]      Connected (2027/03/31)\n", "nic.ad.jp")
 	if !errors.Is(err, ErrUnrecognizedResponse) {
 		t.Errorf("truncated: err = %v, want ErrUnrecognizedResponse", err)
+	}
+}
+
+// TestParseWhoisCRLF verifies values captured to the end of a line carry no
+// "\r" when a registry answers with CRLF line endings.
+func TestParseWhoisCRLF(t *testing.T) {
+	response := "Domain Name: example.cn\r\n" +
+		"ROID: 20030312s10001s00012345-cn\r\n" +
+		"Domain Status: ok\r\n" +
+		"Registrant: Example Ltd\r\n" +
+		"Sponsoring Registrar: Alibaba Cloud Computing Co., Ltd.\r\n" +
+		"Name Server: ns1.example.cn\r\n" +
+		"Registration Time: 2003-03-17 12:20:05\r\n" +
+		"Expiration Time: 2030-03-17 12:48:36\r\n" +
+		"DNSSEC: unsigned\r\n"
+	info, err := ParseWhoisResponseCN(response, "example.cn")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if info.Registrar != "Alibaba Cloud Computing Co., Ltd." {
+		t.Errorf("Registrar: got %q", info.Registrar)
+	}
+	if strings.Contains(fmt.Sprintf("%+v", info), "\r") {
+		t.Errorf("a parsed value still holds a carriage return: %+v", info)
 	}
 }
