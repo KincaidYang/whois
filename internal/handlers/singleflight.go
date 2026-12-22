@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -235,12 +236,26 @@ func (f *flight) run(ctx context.Context, cacheKey, fkey string, fn func(context
 		}
 	}()
 
-	outcome, err := fn(qctx)
+	outcome, err := callQuery(qctx, cacheKey, fn)
 
 	// Write before publishing the result, so a caller that has seen the
 	// response can rely on the cache being populated.
 	f.commit(qctx, cacheKey, outcome, err)
 	f.publish(fkey, outcome, err)
+}
+
+// callQuery runs fn and turns a panic in it into an error. The flight runs in
+// its own goroutine, outside the recovery net/http gives request handlers, so
+// a parser tripping over an unexpected registry reply would otherwise take the
+// whole process down instead of failing that one query.
+func callQuery(ctx context.Context, key string, fn func(context.Context) (queryOutcome, error)) (outcome queryOutcome, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			slog.ErrorContext(ctx, "panic in upstream query", "key", key, "panic", p, "stack", string(debug.Stack()))
+			outcome, err = queryOutcome{}, fmt.Errorf("panic in upstream query: %v", p)
+		}
+	}()
+	return fn(ctx)
 }
 
 // commitLocks serializes cache commits per key. A commit is the superseded

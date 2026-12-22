@@ -176,6 +176,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Retry-After` was refused again each time. A batch one item larger than the
   key's whole per-minute budget is now refused as too large instead of being
   told to retry.
+- A panic while querying a registry or parsing its reply fails that query with
+  a 500 and is logged with its stack. It used to end the whole process, since
+  upstream queries run outside the request's own goroutine.
 - AS2043 and AS2047 resolve to RIPE NCC's RDAP server. IANA lists them as
   single numbers rather than ranges, and those entries were skipped, so both
   ASNs answered 404.
