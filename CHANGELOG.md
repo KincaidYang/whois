@@ -115,6 +115,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   upstream resolving or redirecting there could reach into them. If you set
   a proxy tool's fake-IP range inside `100.64.0.0/10` yourself, move it to
   `198.18.0.0/15`.
+- `.cn` and `.hk` names the registry keeps back from registration (`gov.cn`,
+  `www.hk`) answer 404, cached like any other not-found answer. The
+  registries' notices for them were not recognized, so each query went
+  upstream and ended in a 500.
 - `.ru`/`.su` nameservers in their own domain no longer include their glue
   addresses: `ns5.nic.ru. 31.177.67.100, 2a02:…` came out as one
   "nameserver".

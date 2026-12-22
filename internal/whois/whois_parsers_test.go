@@ -1138,3 +1138,18 @@ func TestParseWhoisCRLF(t *testing.T) {
 		t.Errorf("a parsed value still holds a carriage return: %+v", info)
 	}
 }
+
+// TestParseWhoisReservedNames verifies the notices CNNIC and HKIRC send for
+// names they keep back from registration read as not-found, not as an
+// unrecognized reply: that was an uncached 500 (live answers for gov.cn and
+// www.hk).
+func TestParseWhoisReservedNames(t *testing.T) {
+	_, err := ParseWhoisResponseCN("the Domain Name you apply can not be registered online. Please consult your Domain Name registrar\n", "gov.cn")
+	if !errors.Is(err, utils.ErrDomainNotFound) {
+		t.Errorf("cn: err = %v, want ErrDomainNotFound", err)
+	}
+	_, err = ParseWhoisResponseHK("This domain is currently not available for registration. Please select other domain. \r\n", "www.hk")
+	if !errors.Is(err, utils.ErrDomainNotFound) {
+		t.Errorf("hk: err = %v, want ErrDomainNotFound", err)
+	}
+}

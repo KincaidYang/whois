@@ -169,6 +169,11 @@ const (
 	markerAU    = "Domain not found"                   // auDA
 	markerSG    = "Not found:"                         // SGNIC
 	markerJP    = "No match!!"                         // JPRS
+	// Names the registry keeps back from registration (gov.cn, www.hk) get a
+	// notice instead of a record. Like an unregistered name, there is
+	// nothing to show.
+	markerCNReserved = "can not be registered online"
+	markerHKReserved = "This domain is currently not available for registration"
 	// KISA answers names reserved for qualified registrants (nic.kr) with
 	// this notice and no record; like an unregistered name, there is nothing
 	// to show.
@@ -316,7 +321,7 @@ func ParseWhoisResponseCN(response string, domain string) (model.DomainInfo, err
 	domainInfo.LastUpdateOfRdapDb = time.Now().UTC().Format(time.RFC3339)
 
 	if domainInfo.Registrar == "" || domainInfo.RegistrationDate == "" || domainInfo.ExpirationDate == "" {
-		return model.DomainInfo{}, notFoundOr(response, markerCN)
+		return model.DomainInfo{}, notFoundOr(response, markerCN, markerCNReserved)
 	}
 
 	return domainInfo, nil
@@ -369,7 +374,7 @@ func ParseWhoisResponseHK(response string, domain string) (model.DomainInfo, err
 	domainInfo.LastUpdateOfRdapDb = time.Now().UTC().Format(time.RFC3339)
 
 	if domainInfo.Registrar == "" || domainInfo.RegistrationDate == "" || domainInfo.ExpirationDate == "" {
-		return model.DomainInfo{}, notFoundOr(response, markerHK)
+		return model.DomainInfo{}, notFoundOr(response, markerHK, markerHKReserved)
 	}
 
 	return domainInfo, nil
