@@ -783,3 +783,29 @@ func TestRefreshDropsSupersededEntry(t *testing.T) {
 		t.Error("a plain (non-refresh) query deleted the entry")
 	}
 }
+
+// TestDedupedQueryPanicBecomesError verifies a panic while querying or parsing
+// fails that query only: the caller gets an error, the upstream permit goes
+// back, nothing is cached and the next query for the key runs normally.
+func TestDedupedQueryPanicBecomesError(t *testing.T) {
+	setupFlightTest(t)
+	ctx := context.Background()
+
+	_, err := dedupedQuery(ctx, "k", false, func(context.Context) (queryOutcome, error) {
+		panic("boom")
+	})
+	if err == nil || utils.IsStableNegative(err) {
+		t.Fatalf("err = %v, want a transient error", err)
+	}
+	waitFor(t, "the permit to be returned", func() bool { return len(config.UpstreamLimiter) == 0 })
+	if res, _ := config.CacheManager.Get(ctx, "k"); res.Found {
+		t.Errorf("cached %q after a panic", res.Data)
+	}
+
+	outcome, err := dedupedQuery(ctx, "k", false, func(context.Context) (queryOutcome, error) {
+		return queryOutcome{body: "ok"}, nil
+	})
+	if err != nil || outcome.body != "ok" {
+		t.Errorf("next query: got %q, %v", outcome.body, err)
+	}
+}
