@@ -55,7 +55,7 @@ func WriteUnauthorized(w http.ResponseWriter) {
 }
 
 // WriteRateLimited writes the 429 problem response used when the concurrency
-// limiter rejects a request.
+// limiter (server.rateLimit) rejects a request.
 func WriteRateLimited(w http.ResponseWriter) {
 	writeProblem(w, http.StatusTooManyRequests, "rate-limited",
 		"Too many concurrent requests", "")
@@ -129,6 +129,9 @@ func HandleQueryError(ctx context.Context, w http.ResponseWriter, err error) {
 		writeProblem(w, http.StatusServiceUnavailable, "upstream-rate-limited",
 			"The registry is rate limiting queries",
 			"The upstream registry is temporarily refusing queries from this instance. Retry later.")
+	case errors.Is(err, ErrTooManyRequests):
+		slog.WarnContext(ctx, "rate limit reached")
+		WriteRateLimited(w)
 	case errors.Is(err, ErrUpstreamBusy):
 		slog.WarnContext(ctx, "upstream limit reached", "err", err)
 		writeProblem(w, http.StatusTooManyRequests, "rate-limited",

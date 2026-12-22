@@ -56,6 +56,18 @@ func TestHandlerRateLimit(t *testing.T) {
 	if w.Code != http.StatusTooManyRequests {
 		t.Errorf("expected 429, got %d", w.Code)
 	}
+
+	// A cached answer needs no slot.
+	const cached = "cachedwhenfull99999.cn"
+	key := handlers.CacheKeyPrefix + cached
+	if err := config.CacheManager.Set(context.Background(), key, `{"ldhName":"cachedwhenfull99999.cn"}`, time.Minute); err != nil {
+		t.Fatalf("failed to seed cache: %v", err)
+	}
+	w = httptest.NewRecorder()
+	handler(w, httptest.NewRequest("GET", "/"+cached, nil))
+	if w.Code != http.StatusOK || w.Header().Get("X-Cache") != "HIT" {
+		t.Errorf("cached query: got %d, X-Cache %q; want 200, HIT", w.Code, w.Header().Get("X-Cache"))
+	}
 }
 
 func TestHandlerCacheHit(t *testing.T) {

@@ -65,23 +65,22 @@ func whoisLookup(ctx context.Context, _ *mcp.CallToolRequest, input *WhoisInput)
 
 	// MCP requests consume the same upstream resources as plain HTTP queries,
 	// so they share the concurrency limiter, the per-request timeout, and the
-	// graceful-shutdown wait group used by the main handler.
+	// graceful-shutdown wait group used by the main handler. As there, a call
+	// that finds every slot taken can still be answered from the cache.
 	config.Wg.Add(1)
-	select {
-	case config.ConcurrencyLimiter <- struct{}{}:
-	default:
-		config.Wg.Done()
-		slog.WarnContext(ctx, "rate limit reached", "path", "/mcp")
-		countTool(toolTypeLookup, http.StatusTooManyRequests)
-		return errorResult("too many concurrent requests"), nil, nil
-	}
-	defer func() {
-		config.Wg.Done()
-		<-config.ConcurrencyLimiter
-	}()
+	defer config.Wg.Done()
 
 	ctx, cancel := context.WithTimeout(ctx, config.RequestTimeout)
 	defer cancel()
+
+	hasSlot := true
+	select {
+	case config.ConcurrencyLimiter <- struct{}{}:
+		defer func() { <-config.ConcurrencyLimiter }()
+	default:
+		hasSlot = false
+		ctx = handlers.WithoutUpstream(ctx)
+	}
 
 	kind, query := utils.ClassifyResource(strings.TrimSpace(strings.ToLower(input.Query)))
 
@@ -100,6 +99,10 @@ func whoisLookup(ctx context.Context, _ *mcp.CallToolRequest, input *WhoisInput)
 		return errorResult("Invalid input: please provide a valid domain, IP address, or ASN"), nil, nil
 	}
 
+	if !hasSlot && rc.StatusCode() == http.StatusTooManyRequests {
+		countTool(toolTypeLookup, http.StatusTooManyRequests)
+		return errorResult("too many concurrent requests"), nil, nil
+	}
 	recordTool(toolTypeLookup, rc.StatusCode(), start)
 	return &mcp.CallToolResult{
 		IsError: rc.StatusCode() >= 400,

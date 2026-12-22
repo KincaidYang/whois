@@ -373,6 +373,14 @@ func TestRejectedToolCallsAreMetered(t *testing.T) {
 	if _, _, err := whoisBatchLookup(context.Background(), nil, &BatchInput{Queries: []string{"example.com"}}); err != nil {
 		t.Fatalf("batch: %v", err)
 	}
+	// A cached answer needs no slot.
+	if err := config.CacheManager.Set(context.Background(), handlers.CacheKeyPrefix+"cached.com", `{"ldhName":"cached.com"}`, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	result, _, err = whoisLookup(context.Background(), nil, &WhoisInput{Query: "cached.com"})
+	if err != nil || result.IsError || !strings.Contains(toolText(t, result), "cached.com") {
+		t.Errorf("cached lookup with every slot taken: %v, %s", err, toolText(t, result))
+	}
 
 	if got := counter(toolTypeLookup, "429"); got != lookupBefore+1 {
 		t.Errorf("lookup 429 count = %v, want %v", got, lookupBefore+1)

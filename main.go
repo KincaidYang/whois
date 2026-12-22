@@ -471,24 +471,24 @@ var typedPathError = map[string]string{
 	utils.KindASN:    "The /autnum/ path requires a valid AS number.",
 }
 
+// serve answers a single query. It occupies one concurrency slot; when none is
+// free it can still answer from the cache, and is rejected with 429 only if it
+// would have to query upstream.
 func serve(w http.ResponseWriter, r *http.Request, resource, want string) {
 	config.Wg.Add(1)
-	select {
-	case config.ConcurrencyLimiter <- struct{}{}:
-	default:
-		config.Wg.Done()
-		slog.WarnContext(r.Context(), "rate limit reached", "path", r.URL.Path)
-		utils.WriteRateLimited(w)
-		metrics.HTTPRequestsTotal.WithLabelValues("unknown", "429").Inc()
-		return
-	}
-	defer func() {
-		config.Wg.Done()
-		<-config.ConcurrencyLimiter
-	}()
+	defer config.Wg.Done()
 
 	ctx, cancel := context.WithTimeout(r.Context(), config.RequestTimeout)
 	defer cancel()
+
+	hasSlot := true
+	select {
+	case config.ConcurrencyLimiter <- struct{}{}:
+		defer func() { <-config.ConcurrencyLimiter }()
+	default:
+		hasSlot = false
+		ctx = handlers.WithoutUpstream(ctx)
+	}
 
 	// Classify once, and query the canonical form: equivalent spellings of one
 	// IP or prefix must not each get their own cache entry and upstream query.
@@ -547,9 +547,11 @@ func serve(w http.ResponseWriter, r *http.Request, resource, want string) {
 		code = cw.Finish()
 	}
 
-	elapsed := time.Since(start).Seconds()
 	metrics.HTTPRequestsTotal.WithLabelValues(resourceType, strconv.Itoa(code)).Inc()
-	metrics.HTTPRequestDuration.WithLabelValues(resourceType).Observe(elapsed)
+	if hasSlot || code != http.StatusTooManyRequests {
+		// A rejection says nothing about how long a query takes.
+		metrics.HTTPRequestDuration.WithLabelValues(resourceType).Observe(time.Since(start).Seconds())
+	}
 }
 
 // The bootstrap fetch identifies itself like the RDAP queries do. Wired here

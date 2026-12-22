@@ -18,6 +18,9 @@ var (
 	// ErrUpstreamBusy is returned when a query's deadline passed while it was
 	// still waiting for an upstream permit (server.upstreamLimit).
 	ErrUpstreamBusy = errors.New("too many concurrent upstream queries")
+	// ErrTooManyRequests is returned when a request that got no concurrency
+	// slot (server.rateLimit) turns out to need an upstream query.
+	ErrTooManyRequests = errors.New("too many concurrent requests")
 	// ErrUpstreamRateLimited is matched by every UpstreamRateLimitedError.
 	ErrUpstreamRateLimited = errors.New("the registry is rate limiting queries")
 )
