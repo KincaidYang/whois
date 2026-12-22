@@ -65,7 +65,9 @@ on with `batch.enabled` in the configuration.
 concurrent-request limit (`server.rateLimit` in config), the budget of
 concurrent upstream queries (`server.upstreamLimit`; the request waited for a
 free slot until its own deadline), or the API key's per-key rate limit
-(`rateLimit` on the key's `auth.keys` entry, requests per minute). Per-key
+(`rateLimit` on the key's `auth.keys` entry, requests per minute). A single
+query that reaches the concurrent-request limit is still answered if the
+result is cached; only one that needs the registry is rejected. Per-key
 rejections carry a `Retry-After` response header with the number of seconds
 until the next request is allowed; the two concurrency rejections do not, and
 a short delay before retrying is enough.

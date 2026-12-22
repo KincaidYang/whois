@@ -115,7 +115,8 @@ claude mcp add --transport http whois https://your-instance/mcp \
   reverse proxy on the same machine, whose requests arrive over loopback with
   the public hostname and would be rejected.
 - MCP calls share the same concurrency limiter, request timeout, cache and
-  rate-limit accounting as plain HTTP queries.
+  rate-limit accounting as plain HTTP queries. When every concurrency slot is
+  taken, `whois_lookup` still answers from the cache.
 - Both tools are annotated read-only, so clients that gate acting tools behind
   a confirmation prompt can call them straight away.
 - `tools/list` and `server/discover` carry a one-hour `ttlMs` cache hint: the

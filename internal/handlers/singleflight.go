@@ -66,6 +66,17 @@ var (
 	flights   = make(map[string]*flight)
 )
 
+type noUpstreamKey struct{}
+
+// WithoutUpstream returns a context under which the query handlers answer from
+// the cache or not at all: whatever would need an upstream query is refused
+// with 429. Requests that find every concurrency slot taken run this way, so
+// slow registries filling the slots don't also block cached answers, which
+// cost next to nothing.
+func WithoutUpstream(ctx context.Context) context.Context {
+	return context.WithValue(ctx, noUpstreamKey{}, true)
+}
+
 // refreshFlightPrefix separates the flights of ?refresh queries from those of
 // regular ones. A refresh query asked for a forced upstream fetch, so joining
 // a regular flight already in progress would hand it a result it did not
@@ -96,6 +107,11 @@ const refreshFlightPrefix = "refresh\x00"
 // lifetime, so draining on shutdown waits for detached flights (and their
 // cache writes), not just for their former callers.
 func dedupedQuery(ctx context.Context, key string, refresh bool, fn func(context.Context) (queryOutcome, error)) (queryOutcome, error) {
+	if ctx.Value(noUpstreamKey{}) != nil {
+		slog.WarnContext(ctx, "rate limit reached", "key", key)
+		return queryOutcome{}, utils.ErrTooManyRequests
+	}
+
 	fkey := key
 	if refresh {
 		fkey = refreshFlightPrefix + key

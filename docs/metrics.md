@@ -31,7 +31,7 @@ the status the response carried.
 | `type` | Source |
 |---|---|
 | `domain`, `ip`, `asn` | A query over HTTP, on either the root path or a typed path (`/domain/…`, `/ip/…`, `/autnum/…`) |
-| `unknown` | The input was not a valid domain, IP or ASN — or the request was rejected by the concurrency limiter before it could be classified |
+| `unknown` | The input was not a valid domain, IP or ASN |
 | `batch` | `POST /batch` |
 | `mcp` | The `whois_lookup` MCP tool |
 | `mcp_batch` | The `whois_batch_lookup` MCP tool |
@@ -43,7 +43,8 @@ either way. For `mcp_batch` it describes the batch call, not the individual
 queries, whose statuses are inside the returned payload.
 
 Requests turned away by the concurrency limiter are counted with
-`status_code="429"` and no latency observation.
+`status_code="429"` and no latency observation. Single queries the cache can
+answer are not turned away.
 
 ### `whois_http_request_duration_seconds{type}`
 
