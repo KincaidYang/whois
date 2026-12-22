@@ -37,6 +37,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   successor of `gopkg.in/yaml.v3`. Configurations are parsed exactly as before;
   only the wording of some startup errors for an invalid `config.yaml` differs
   (for example `yaml: construct errors:` instead of `yaml: unmarshal errors:`).
+- `.ru`/`.su` statuses are separate entries in `status`:
+  `["REGISTERED","DELEGATED","VERIFIED"]` instead of one string with commas
+  in it. Clients that split that string themselves need no change; ones that
+  compare the whole string do.
 - `tools/genserverlist` reads the WHOIS servers from IANA's
   [`tlds.json`](https://data.iana.org/TLD/v1/tlds.json) in one download
   instead of querying `whois.iana.org` once per TLD (about 1,400 queries).
@@ -134,6 +138,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `registrationDate` then held the next line's label and date; it is now left
   out. Reserved names such as `example.co.jp`, which have no dates at all,
   return their record instead of a 500.
+- An empty WHOIS reply counts as a failed query. For a TLD without a parser,
+  and for `?raw=1`, it came back as a 200 with no content.
+- A domain name with a trailing dot (`example.com.`) is accepted as the same
+  name without it instead of being refused with 400.
 - WHOIS replies with CRLF line endings no longer leave a `\r` at the end of
   parsed values, such as the `.cn` registrar; every parser now drops
   carriage returns first, as half of them already did.

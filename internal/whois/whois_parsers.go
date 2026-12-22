@@ -558,11 +558,12 @@ func ParseWhoisResponseRU(response string, domain string) (model.DomainInfo, err
 	// 解析域名状态
 	matchDomainStatuses := reRUDomainStatus.FindAllStringSubmatch(response, -1)
 	if len(matchDomainStatuses) > 0 {
-		domainInfo.Status = make([]string, len(matchDomainStatuses))
-		for i, match := range matchDomainStatuses {
-			domainInfo.Status[i] = match[1]
+		// 所有状态写在同一行，以逗号分隔："REGISTERED, DELEGATED, VERIFIED"
+		var statuses []string
+		for _, match := range matchDomainStatuses {
+			statuses = append(statuses, strings.Split(match[1], ",")...)
 		}
-		domainInfo.Status = model.CleanStatus(domainInfo.Status)
+		domainInfo.Status = model.CleanStatus(statuses)
 	}
 
 	// 解析数据库更新时间

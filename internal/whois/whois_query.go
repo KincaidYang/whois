@@ -1,7 +1,9 @@
 package whois
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -20,6 +22,10 @@ const (
 	// against a misbehaving or malicious server exhausting memory.
 	maxResponseSize = 2 << 20 // 2 MiB
 )
+
+// ErrEmptyReply is returned when a WHOIS server closes the connection without
+// sending anything but white space.
+var ErrEmptyReply = errors.New("empty WHOIS reply")
 
 // Whois function is used to query the WHOIS information for a given domain.
 func Whois(ctx context.Context, domain, tld string) (result string, err error) {
@@ -70,6 +76,12 @@ func Whois(ctx context.Context, domain, tld string) (result string, err error) {
 	}
 	if len(body) > maxResponseSize {
 		return "", fmt.Errorf("WHOIS response from %s exceeds %d bytes", whoisServer, maxResponseSize)
+	}
+
+	// Some servers accept the query and close without a word when they are
+	// refusing or overloaded. That is a failed query, not a record.
+	if len(bytes.TrimSpace(body)) == 0 {
+		return "", ErrEmptyReply
 	}
 
 	return string(body), nil

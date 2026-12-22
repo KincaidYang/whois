@@ -24,7 +24,6 @@ func GetFromCache(ctx context.Context, cache Cache, key string) (CacheResult, er
 	return cache.Get(ctx, key)
 }
 
-// SetToCache stores data in cache with expiration (uses unified cache manager)
 // DeleteFromCache removes key from cache, if the cache supports deletes (all
 // of this service's do). A failure is logged, not returned: the callers drop
 // an entry that has become wrong, and can do nothing more if that fails.
@@ -38,6 +37,7 @@ func DeleteFromCache(ctx context.Context, cache Cache, key string) {
 	}
 }
 
+// SetToCache stores data in cache with expiration (uses unified cache manager)
 func SetToCache(ctx context.Context, cache Cache, key string, data any, expiration time.Duration) error {
 	var dataStr string
 

@@ -124,3 +124,22 @@ func TestIsDomain(t *testing.T) {
 		}
 	}
 }
+
+// TestTrailingDot verifies the fully qualified spelling of a name is the same
+// name, and that only one trailing dot is accepted.
+func TestTrailingDot(t *testing.T) {
+	for in, want := range map[string]string{
+		"example.com.": "example.com",
+		"例子。中国。":       "xn--fsqu00a.xn--fiqs8s",
+		"müller.de.":   "xn--mller-kva.de",
+	} {
+		if kind, got := ClassifyResource(in); kind != KindDomain || got != want {
+			t.Errorf("ClassifyResource(%q) = %s, %q; want domain, %q", in, kind, got, want)
+		}
+	}
+	for _, in := range []string{".", "com.", "example.com..", "192.0.2.1."} {
+		if kind, _ := ClassifyResource(in); kind != KindUnknown {
+			t.Errorf("ClassifyResource(%q) = %s, want unknown", in, kind)
+		}
+	}
+}
