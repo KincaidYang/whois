@@ -3,7 +3,10 @@ package serverlist
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
+	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -33,13 +36,37 @@ func TestBootstrapRetriesAfterFailure(t *testing.T) {
 		synctest.Wait()
 
 		want := []time.Duration{0, 5 * time.Minute, 15 * time.Minute, 35 * time.Minute, 75 * time.Minute, 135 * time.Minute, 195 * time.Minute}
-		if len(rounds) != len(want) {
-			t.Fatalf("rounds at %v, want %v", rounds, want)
+		if !slices.Equal(rounds, want) {
+			t.Errorf("rounds at %v, want %v", rounds, want)
 		}
-		for i := range want {
-			if rounds[i] != want[i] {
-				t.Errorf("round %d at %v, want %v", i, rounds[i], want[i])
+	})
+}
+
+// TestBootstrapReturnsToIntervalAfterSuccess verifies a successful retry ends
+// the backing off: the next round is a whole interval later.
+func TestBootstrapReturnsToIntervalAfterSuccess(t *testing.T) {
+	swapBootstrapURLs(t, map[string]string{"dns": "https://iana.invalid/dns.json"})
+	t.Cleanup(func() { setActive(nil) })
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		var rounds []time.Duration
+		client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			rounds = append(rounds, time.Since(start))
+			if len(rounds) <= 2 {
+				return nil, errors.New("unreachable")
 			}
+			body := `{"services":[[["zzretry"],["https://retry.example/rdap/"]]]}`
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})}
+		ctx, cancel := context.WithCancel(t.Context())
+		StartBootstrapRefresh(ctx, client, 24*time.Hour)
+		time.Sleep(25 * time.Hour)
+		cancel()
+		synctest.Wait()
+
+		want := []time.Duration{0, 5 * time.Minute, 15 * time.Minute, 24*time.Hour + 15*time.Minute}
+		if !slices.Equal(rounds, want) {
+			t.Errorf("rounds at %v, want %v", rounds, want)
 		}
 	})
 }
