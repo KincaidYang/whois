@@ -177,3 +177,32 @@ func mustHost(t *testing.T, rawURL string) string {
 	}
 	return u.Host
 }
+
+// TestWhoisThrottledByCNNIC verifies CNNIC's throttling notice reaches the
+// client as 503 upstream-rate-limited without a made-up Retry-After, is
+// counted as rate_limited, and is not cached.
+func TestWhoisThrottledByCNNIC(t *testing.T) {
+	queries := withMockWhoisServer(t, "Queried interval is too short.\r\n", "cn")
+	counter := metrics.UpstreamErrorsTotal.WithLabelValues("whois", "cn", "rate_limited")
+	before := testutil.ToFloat64(counter)
+
+	for range 2 {
+		rec := httptest.NewRecorder()
+		handler(rec, httptest.NewRequest(http.MethodGet, "/whoisthrottledtest.cn", nil))
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("status = %d, want 503; body %s", rec.Code, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), "#upstream-rate-limited") {
+			t.Errorf("body = %s, want the upstream-rate-limited problem type", rec.Body.String())
+		}
+		if got := rec.Header().Get("Retry-After"); got != "" {
+			t.Errorf("Retry-After = %q, want none", got)
+		}
+	}
+	if got := queries.Load(); got != 2 {
+		t.Errorf("registry queried %d times, want 2 (not cached)", got)
+	}
+	if got := testutil.ToFloat64(counter) - before; got != 2 {
+		t.Errorf("rate_limited counted %v times, want 2", got)
+	}
+}

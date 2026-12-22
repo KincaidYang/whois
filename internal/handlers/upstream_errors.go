@@ -14,7 +14,7 @@ import (
 
 // Values of the reason label on metrics.UpstreamErrorsTotal.
 const (
-	reasonRateLimited = "rate_limited" // the registry answered HTTP 429
+	reasonRateLimited = "rate_limited" // the registry answered HTTP 429, or .cn's WHOIS notice of the same
 	reasonDenied      = "denied"       // the registry answered HTTP 403
 	reasonTimeout     = "timeout"      // no complete answer in time
 	reasonConnect     = "connect"      // DNS, TCP, TLS or proxy failure, or a broken connection

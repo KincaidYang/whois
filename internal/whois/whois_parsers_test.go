@@ -1205,3 +1205,26 @@ func TestParseWhoisNoInventedUpdateTime(t *testing.T) {
 		}
 	}
 }
+
+// TestParseWhoisResponseCNThrottled verifies CNNIC's throttling notice is
+// reported as upstream rate limiting, and only when it is the whole first
+// line of an answer without a record.
+func TestParseWhoisResponseCNThrottled(t *testing.T) {
+	for _, r := range []string{"Queried interval is too short.\r\n", "\nQueried interval is too short.", "queried interval is too short.\n\n"} {
+		if _, err := ParseWhoisResponseCN(r, "example.cn"); !errors.Is(err, utils.ErrUpstreamRateLimited) {
+			t.Errorf("%q: err = %v, want ErrUpstreamRateLimited", r, err)
+		}
+	}
+	for _, r := range []string{
+		"Domain Name: example.cn\nRegistrant: Queried interval is too short.\n",
+		"Notice: Queried interval is too short.\n",
+	} {
+		if _, err := ParseWhoisResponseCN(r, "example.cn"); !errors.Is(err, ErrUnrecognizedResponse) {
+			t.Errorf("%q: err = %v, want ErrUnrecognizedResponse", r, err)
+		}
+	}
+	record := "Domain Name: example.cn\nRegistrant: Queried interval is too short.\nSponsoring Registrar: Example\nRegistration Time: 2003-03-17 12:20:05\nExpiration Time: 2027-03-17 12:48:36\n"
+	if info, err := ParseWhoisResponseCN(record, "example.cn"); err != nil || info.Registrar != "Example" {
+		t.Errorf("record: got %+v, %v", info, err)
+	}
+}

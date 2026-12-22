@@ -30,6 +30,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead; it is now left out, as RDAP results already did. The README and the
   OpenAPI document describe the field.
 
+### Fixed
+- `.cn`, `.中国` and `.中國` lookups that CNNIC refuses with "Queried interval
+  is too short." now return 503 `upstream-rate-limited` instead of 500
+  `query-failed`, and count as `rate_limited` instead of `bad_response` in
+  `whois_upstream_errors_total`.
+
 ## [1.7.0] - 2026-12-22
 
 ### Added
