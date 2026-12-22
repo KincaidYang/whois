@@ -3,6 +3,7 @@ package utils
 import (
 	"net"
 	"regexp"
+	"strings"
 
 	"golang.org/x/net/idna"
 )
@@ -34,8 +35,16 @@ var idnaProfile = idna.New(
 
 // DomainToASCII returns the canonical ASCII form of a domain name: lowercase,
 // A-labels for IDNs. It is idempotent, so a name already in that form comes
-// back unchanged.
+// back unchanged. A trailing dot, the fully qualified spelling of the same
+// name, is dropped.
 func DomainToASCII(name string) (string, error) {
+	// The last three are the characters UTS #46 maps to a dot.
+	for _, dot := range []string{".", "\u3002", "\uff0e", "\uff61"} {
+		if trimmed, ok := strings.CutSuffix(name, dot); ok {
+			name = trimmed
+			break
+		}
+	}
 	return idnaProfile.ToASCII(name)
 }
 

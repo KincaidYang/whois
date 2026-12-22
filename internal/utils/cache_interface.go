@@ -181,7 +181,6 @@ func (mc *MemoryCache) evictOverBudget() {
 	}
 }
 
-// IsHealthy always returns true for memory cache
 // Del removes keys from the cache; keys that aren't there are ignored.
 func (mc *MemoryCache) Del(_ context.Context, keys ...string) error {
 	mc.mu.Lock()
@@ -194,6 +193,7 @@ func (mc *MemoryCache) Del(_ context.Context, keys ...string) error {
 	return nil
 }
 
+// IsHealthy always returns true for memory cache
 func (mc *MemoryCache) IsHealthy() bool {
 	return true
 }

@@ -2,6 +2,7 @@ package whois
 
 import (
 	"context"
+	"errors"
 	"net"
 	"os"
 	"strings"
@@ -135,6 +136,20 @@ func TestWhoisRespectsContextDeadlineAfterDial(t *testing.T) {
 	// not just eventually.
 	if elapsed > 2*time.Second {
 		t.Errorf("Whois took %v to respect ctx's 200ms deadline (whoisTimeout is 10s)", elapsed)
+	}
+}
+
+func TestWhoisEmptyReply(t *testing.T) {
+	for _, reply := range []string{"", "\r\n \r\n"} {
+		addr, stop := startMockWhoisServer(reply)
+		orig := serverlist.TLDToWhoisServer
+		serverlist.TLDToWhoisServer = map[string]string{"test": addr}
+		_, err := Whois(context.Background(), "example.test", "test")
+		serverlist.TLDToWhoisServer = orig
+		stop()
+		if !errors.Is(err, ErrEmptyReply) {
+			t.Errorf("reply %q: err = %v, want ErrEmptyReply", reply, err)
+		}
 	}
 }
 
