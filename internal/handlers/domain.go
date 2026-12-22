@@ -93,11 +93,10 @@ var whoisParsers = map[string]func(string, string) (model.DomainInfo, error){
 	"xn--fiqz9s":  whois.ParseWhoisResponseCN,
 	"hk":          whois.ParseWhoisResponseHK,
 	"xn--j6w193g": whois.ParseWhoisResponseHK,
-	"so":          whois.ParseWhoisResponseSO,
-	"sb":          whois.ParseWhoisResponseSB,
 	"mo":          whois.ParseWhoisResponseMO,
 	"ru":          whois.ParseWhoisResponseRU,
 	"su":          whois.ParseWhoisResponseRU,
+	"xn--p1ai":    whois.ParseWhoisResponseRU, // .рф
 	"la":          whois.ParseWhoisResponseLA,
 	"jp":          whois.ParseWhoisResponseJP,
 	"eu":          whois.ParseWhoisResponseEU,
@@ -107,6 +106,8 @@ var whoisParsers = map[string]func(string, string) (model.DomainInfo, error){
 	// Disabled: these TLDs are served over RDAP now, so their parsers would
 	// never run. Re-enable a line if a TLD loses its RDAP server, after
 	// checking the parser against the registry's current output.
+	// "so":           whois.ParseWhoisResponseSO,
+	// "sb":           whois.ParseWhoisResponseSB,
 	// "tw":           whois.ParseWhoisResponseTW, // "status" left comma-joined
 	// "sg":           whois.ParseWhoisResponseSG, // predates SGNIC's current format
 	// "au":           whois.ParseWhoisResponseAU,

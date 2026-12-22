@@ -207,7 +207,9 @@ func handleASN(handle string) (uint32, bool) {
 	return uint32(n), err == nil
 }
 
-// extractRegistrarName extracts the "fn" (full name) property from a vCard array.
+// extractRegistrarName extracts the "fn" (full name) property from a vCard
+// array, or the "org" property when there is no usable "fn": SWITCH (.ch, .li)
+// names the registrar only there, although jCard requires "fn".
 // The vCard format per RFC 7095 is: ["vcard", [["fn", {}, "text", "Name"], ...]]
 func extractRegistrarName(vcardArray []json.RawMessage) string {
 	if len(vcardArray) < 2 {
@@ -217,6 +219,7 @@ func extractRegistrarName(vcardArray []json.RawMessage) string {
 	if err := json.Unmarshal(vcardArray[1], &properties); err != nil {
 		return ""
 	}
+	org := ""
 	for _, prop := range properties {
 		var fields []json.RawMessage
 		if err := json.Unmarshal(prop, &fields); err != nil {
@@ -226,16 +229,21 @@ func extractRegistrarName(vcardArray []json.RawMessage) string {
 			continue
 		}
 		var propName string
-		if err := json.Unmarshal(fields[0], &propName); err != nil || propName != "fn" {
+		if err := json.Unmarshal(fields[0], &propName); err != nil || (propName != "fn" && propName != "org") {
 			continue
 		}
 		var value string
-		if err := json.Unmarshal(fields[3], &value); err != nil {
+		if err := json.Unmarshal(fields[3], &value); err != nil || value == "" {
 			continue
 		}
-		return value
+		if propName == "fn" {
+			return value
+		}
+		if org == "" {
+			org = value
+		}
 	}
-	return ""
+	return org
 }
 
 // ParseRDAPResponseforDomain parses the RDAP response for domain (the name

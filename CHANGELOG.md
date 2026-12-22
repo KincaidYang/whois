@@ -13,6 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `.ac`, `.ag`, `.bz`, `.ch`, `.gl`, `.lc`, `.li`, `.mn`, `.sb`, `.sh`, `.so`
+  and `.vc` domains are looked up over RDAP. Their registries run RDAP servers
+  that IANA's bootstrap does not list. `.bz` and `.lc` could not be looked up
+  at all before; for the others but `.sb` and `.so`, only the unparsed WHOIS
+  text was returned. `.sb` and `.so` statuses are now spelled as in RDAP
+  (`client transfer prohibited` instead of `clientTransferProhibited`).
+- `.рф` (`.xn--p1ai`) WHOIS replies are parsed like `.ru`, whose format they
+  share, instead of being returned as unparsed text.
+
 ### Changed
 - `lastUpdateOfRdapDb` is only returned when the registry states when its
   database was last updated. For `.cn`, `.hk`, `.mo`, `.jp`, `.eu` and their
