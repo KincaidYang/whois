@@ -79,6 +79,7 @@ var (
 			MaxIdleConnsPerHost: 10,
 			IdleConnTimeout:     90 * time.Second,
 			Protocols:           httpProtocols(),
+			HTTP2:               http2Config(),
 		},
 		CheckRedirect: netguard.CheckRedirect,
 	}
@@ -555,6 +556,20 @@ func httpProtocols() *http.Protocols {
 	p.SetHTTP1(true)
 	p.SetHTTP2(true)
 	return p
+}
+
+// http2Config turns on HTTP/2 health checks, which are off by default. All
+// queries to a registry share one HTTP/2 connection, and a request timing out
+// does not close it: if the peer vanished without closing the connection (a
+// NAT entry expired, a route changed), every query to that registry would
+// keep timing out until the kernel gave up on the socket, many minutes later.
+// A connection silent for 15 seconds is pinged, and closed if the answer
+// takes longer than 5.
+func http2Config() *http.HTTP2Config {
+	return &http.HTTP2Config{
+		SendPingTimeout: 15 * time.Second,
+		PingTimeout:     5 * time.Second,
+	}
 }
 
 // validateListenAddr checks that s is a host:port listen address with a

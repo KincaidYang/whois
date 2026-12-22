@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
 	"log/slog"
 	"net"
@@ -9,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -607,6 +609,72 @@ func TestHttpClientNegotiatesHTTP2(t *testing.T) {
 		}
 		srv.Close()
 	}
+}
+
+// TestHttpClientDropsDeadHTTP2Connection verifies the upstream client stops
+// using an HTTP/2 connection whose peer went silent: a proxy in front of the
+// server keeps the first connection open but stops forwarding, and a later
+// query must get through on a new one. The client's own settings are used,
+// with the timeouts shortened.
+func TestHttpClientDropsDeadHTTP2Connection(t *testing.T) {
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	defer srv.Close()
+
+	var stalled atomic.Bool // the first connection forwards nothing any more
+	var dials atomic.Int32
+	tr := HttpClient.Transport.(*http.Transport).Clone()
+	if tr.HTTP2 == nil || tr.HTTP2.SendPingTimeout <= 0 || tr.HTTP2.PingTimeout <= 0 {
+		t.Fatalf("HTTP/2 health checks are off: %+v", tr.HTTP2)
+	}
+	tr.HTTP2.SendPingTimeout, tr.HTTP2.PingTimeout = 50*time.Millisecond, 50*time.Millisecond
+	tr.TLSClientConfig = srv.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+	tr.TLSClientConfig.NextProtos = nil
+	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		c, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+		if err != nil || dials.Add(1) > 1 {
+			return c, err
+		}
+		return &stallingConn{Conn: c, stalled: &stalled}, nil
+	}
+	defer tr.CloseIdleConnections()
+	client := &http.Client{Transport: tr, Timeout: 200 * time.Millisecond}
+
+	get := func() error {
+		resp, err := client.Get(srv.URL)
+		if err == nil {
+			_ = resp.Body.Close()
+		}
+		return err
+	}
+	if err := get(); err != nil {
+		t.Fatalf("first query: %v", err)
+	}
+	stalled.Store(true)
+	deadline := time.Now().Add(5 * time.Second)
+	for get() != nil {
+		if time.Now().After(deadline) {
+			t.Fatal("queries kept using the dead connection")
+		}
+	}
+	if n := dials.Load(); n < 2 {
+		t.Errorf("dials = %d, want a second connection", n)
+	}
+}
+
+// stallingConn swallows writes once stalled is set, like a peer that is gone
+// without having closed the connection: the client hears nothing back.
+type stallingConn struct {
+	net.Conn
+	stalled *atomic.Bool
+}
+
+func (c *stallingConn) Write(b []byte) (int, error) {
+	if c.stalled.Load() {
+		return len(b), nil
+	}
+	return c.Conn.Write(b)
 }
 
 // TestEnvOverrideBatchMaxItemsInvalid verifies WHOIS_BATCH_MAX_ITEMS is

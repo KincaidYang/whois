@@ -145,6 +145,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   completed the handshake kept the connection and a goroutine open after the
   query had timed out. Proxy connections also get the 10-second dial timeout
   direct queries already had.
+- A dead HTTP/2 connection to an RDAP server is noticed within about 20
+  seconds and replaced. Queries to one registry share a connection, so when
+  the other end vanished without closing it, all of them kept timing out until
+  the operating system gave up on the connection.
 - An invalid `WHOIS_BATCH_MAX_ITEMS` is logged and the configured value kept,
   like the other integer variables; it used to be ignored without a word,
   and surrounding whitespace made a valid number count as invalid.
