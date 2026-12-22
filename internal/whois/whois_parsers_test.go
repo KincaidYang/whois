@@ -1138,3 +1138,49 @@ func TestParseWhoisCRLF(t *testing.T) {
 		t.Errorf("a parsed value still holds a carriage return: %+v", info)
 	}
 }
+
+// TestParseWhoisResponseJP_EmptyDates covers records whose dates JPRS leaves
+// empty (excerpts of live answers). The date patterns used to run on into the
+// next line, so nic.ad.jp got the connection date's label and value as its
+// registrationDate, and example.co.jp failed as unrecognized.
+func TestParseWhoisResponseJP_EmptyDates(t *testing.T) {
+	info, err := ParseWhoisResponseJP(`Domain Information: [ドメイン情報]
+a. [ドメイン名]                 NIC.AD.JP
+g. [Organization]               Japan Network Information Center
+p. [ネームサーバ]               ns3.nic.ad.jp
+[状態]                          Connected (2027/03/31)
+[ロック状態]                    AgentChangeLocked
+[登録年月日]                     
+[接続年月日]                    2015/04/07
+[最終更新]                      2026/08/18 16:38:00 (JST)
+`, "nic.ad.jp")
+	if err != nil {
+		t.Fatalf("nic.ad.jp: %v", err)
+	}
+	if info.RegistrationDate != "" || info.ExpirationDate != "2027-03-31" {
+		t.Errorf("nic.ad.jp: registration %q, expiration %q; want empty and 2027-03-31", info.RegistrationDate, info.ExpirationDate)
+	}
+
+	info, err = ParseWhoisResponseJP(`Domain Information: [ドメイン情報]
+a. [ドメイン名]                 EXAMPLE.CO.JP
+g. [Organization]               Reserved Domain Name
+p. [ネームサーバ]               
+s. [署名鍵]                     
+[状態]                          Reserved
+[登録年月日]                     
+[接続年月日]                     
+[最終更新]                      2000/08/31 19:32:02 (JST)
+`, "example.co.jp")
+	if err != nil {
+		t.Fatalf("example.co.jp: %v", err)
+	}
+	if info.RegistrationDate != "" || info.ExpirationDate != "" || !slices.Equal(info.Status, []string{"Reserved"}) {
+		t.Errorf("example.co.jp: got %+v, want no dates and status Reserved", info)
+	}
+
+	// Cut off before the end of the record: not enough to go by.
+	_, err = ParseWhoisResponseJP("a. [ドメイン名]                 NIC.AD.JP\n[状態]      Connected (2027/03/31)\n", "nic.ad.jp")
+	if !errors.Is(err, ErrUnrecognizedResponse) {
+		t.Errorf("truncated: err = %v, want ErrUnrecognizedResponse", err)
+	}
+}

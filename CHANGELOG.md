@@ -120,6 +120,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "nameserver".
 - A `.jp` record with an empty `[Name Server]` line no longer lists the next
   line's first word (`[signing`) as a nameserver.
+- `.jp` records with empty fields are read correctly. JPRS leaves the
+  registration date of older names such as `nic.ad.jp` empty, and
+  `registrationDate` then held the next line's label and date; it is now left
+  out. Reserved names such as `example.co.jp`, which have no dates at all,
+  return their record instead of a 500.
 - WHOIS replies with CRLF line endings no longer leave a `\r` at the end of
   parsed values, such as the `.cn` registrar; every parser now drops
   carriage returns first, as half of them already did.

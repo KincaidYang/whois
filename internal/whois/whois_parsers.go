@@ -129,21 +129,22 @@ var (
 	reKRNameServer   = regexp.MustCompile(`Host Name\s*:\s*(.*)`)
 	reKRDNSSEC       = regexp.MustCompile(`DNSSEC\s*:\s*(.*)`)
 
-	// JP WHOIS 预编译正则表达式
+	// JP WHOIS 预编译正则表达式。标签与值之间只允许空格/制表符：\s 会越过
+	// 换行，把空字段读成下一行的内容。
 	// 格式1：.jp 域名
-	reJPDomainName = regexp.MustCompile(`\[Domain Name\]\s+(.*)`)
-	reJPRegistrant = regexp.MustCompile(`\[Registrant\]\s+(.*)`)
+	reJPDomainName = regexp.MustCompile(`\[Domain Name\][ \t]+(.*)`)
+	reJPRegistrant = regexp.MustCompile(`\[Registrant\][ \t]+(.*)`)
 	reJPNameServer = regexp.MustCompile(`\[Name Server\][ \t]+(\S+)`)
 	// 格式2：.co.jp 等变体域名
-	reJPDomainNameAlt = regexp.MustCompile(`a\.\s*\[ドメイン名\]\s+(.*)`)
-	reJPOrganization  = regexp.MustCompile(`g\.\s*\[Organization\]\s+(.*)`)
+	reJPDomainNameAlt = regexp.MustCompile(`a\.\s*\[ドメイン名\][ \t]+(.*)`)
+	reJPOrganization  = regexp.MustCompile(`g\.\s*\[Organization\][ \t]+(.*)`)
 	reJPNameServerAlt = regexp.MustCompile(`p\.[ \t]*\[ネームサーバ\][ \t]+(\S+)`)
 	// 通用字段
-	reJPCreationDate = regexp.MustCompile(`\[登録年月日\]\s+(.*)`)
-	reJPExpiryDate   = regexp.MustCompile(`\[有効期限\]\s+(.*)`)
-	reJPStatus       = regexp.MustCompile(`\[状態\]\s+(.*)`)
-	reJPLockStatus   = regexp.MustCompile(`\[ロック状態\]\s+(.*)`)
-	reJPUpdatedDate  = regexp.MustCompile(`\[最終更新\]\s+(.*)`)
+	reJPCreationDate = regexp.MustCompile(`\[登録年月日\][ \t]+(.*)`)
+	reJPExpiryDate   = regexp.MustCompile(`\[有効期限\][ \t]+(.*)`)
+	reJPStatus       = regexp.MustCompile(`\[状態\][ \t]+(.*)`)
+	reJPLockStatus   = regexp.MustCompile(`\[ロック状態\][ \t]+(.*)`)
+	reJPUpdatedDate  = regexp.MustCompile(`\[最終更新\][ \t]+(.*)`)
 	// 工具正则
 	reJPExpiryInStatus = regexp.MustCompile(`\((\d{4}/\d{2}/\d{2})\)`)
 	reTZSuffix         = regexp.MustCompile(`\s*\([A-Z]+\)\s*$`)
@@ -923,8 +924,9 @@ func ParseWhoisResponseJP(response string, domain string) (model.DomainInfo, err
 	domainInfo := newDomainInfo(domain)
 
 	// 解析域名 - 尝试两种格式
-	if name := matchFirstGroup(reJPDomainName, response,
-		func() string { return matchFirstGroup(reJPDomainNameAlt, response, nil) }); name != "" {
+	name := matchFirstGroup(reJPDomainName, response,
+		func() string { return matchFirstGroup(reJPDomainNameAlt, response, nil) })
+	if name != "" {
 		domainInfo.LdhName = strings.ToLower(name)
 	}
 
@@ -990,8 +992,14 @@ func ParseWhoisResponseJP(response string, domain string) (model.DomainInfo, err
 	// 设置数据库更新时间为当前时间
 	domainInfo.LastUpdateOfRdapDb = time.Now().UTC().Format(time.RFC3339)
 
-	// 验证必要字段
-	if domainInfo.RegistrationDate == "" || domainInfo.ExpirationDate == "" {
+	// JPRS leaves the registration date empty for older organizational names
+	// (nic.ad.jp, u-tokyo.ac.jp) and both dates empty for reserved ones
+	// (example.co.jp), so missing dates alone don't make a reply unreadable:
+	// the name plus the last-update line, which closes the record in both
+	// layouts, is a complete record too.
+	hasDates := domainInfo.RegistrationDate != "" && domainInfo.ExpirationDate != ""
+	isRecord := name != "" && domainInfo.LastChangedDate != ""
+	if !hasDates && !isRecord {
 		return model.DomainInfo{}, notFoundOr(response, markerJP)
 	}
 
