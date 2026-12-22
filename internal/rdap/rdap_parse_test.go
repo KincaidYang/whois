@@ -495,3 +495,21 @@ func TestParseRDAPIPInvalidCIDRPrefix(t *testing.T) {
 		t.Errorf("CIDR = %q, want the last valid entry", info.CIDR)
 	}
 }
+
+// TestExtractRegistrarNameOrg covers SWITCH's vCard for .ch and .li, which
+// names the registrar in "org" and has no "fn"; "fn" wins when both exist.
+func TestExtractRegistrarNameOrg(t *testing.T) {
+	for body, want := range map[string]string{
+		`["vcard", [["version", {}, "text", "4.0"], ["org", {}, "text", "MarkMonitor"], ["kind", {}, "text", "group"]]]`: "MarkMonitor",
+		`["vcard", [["org", {}, "text", "Org"], ["fn", {}, "text", "Name"]]]`:                                            "Name",
+		`["vcard", [["fn", {}, "text", ""], ["org", {}, "text", "Org"]]]`:                                                "Org",
+	} {
+		var vcard []json.RawMessage
+		if err := json.Unmarshal([]byte(body), &vcard); err != nil {
+			t.Fatal(err)
+		}
+		if got := extractRegistrarName(vcard); got != want {
+			t.Errorf("%s: got %q, want %q", body, got, want)
+		}
+	}
+}

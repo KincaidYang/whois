@@ -16,6 +16,18 @@ var customRdapServers = map[string]string{
 	"io": "https://rdap.donuts.co/rdap/",
 	"my": "https://rdap.mynic.my/rdap/",
 	"sn": "https://rdap.nic.sn/",
+	"ac": "https://rdap.identitydigital.services/rdap/",
+	"ag": "https://rdap.identitydigital.services/rdap/",
+	"bz": "https://rdap.identitydigital.services/rdap/",
+	"lc": "https://rdap.identitydigital.services/rdap/",
+	"mn": "https://rdap.identitydigital.services/rdap/",
+	"sh": "https://rdap.identitydigital.services/rdap/",
+	"vc": "https://rdap.identitydigital.services/rdap/",
+	"gl": "https://rdap.centralnic.com/gl/",
+	"ch": "https://rdap.nic.ch/",
+	"li": "https://rdap.nic.li/",
+	"so": "https://rdap.nic.so/",
+	"sb": "https://rdap.nic.sb/",
 }
 
 // ianaRdapErrata records, for each custom entry that corrects IANA, the wrong
