@@ -247,8 +247,30 @@ func commitBootstrap(lastGood, perCategory map[string]map[string]string, failed 
 	return "success", entries
 }
 
+// A round that failed, wholly or in part, is retried after bootstrapRetryMin,
+// doubling with each further failure up to bootstrapRetryMax.
+const (
+	bootstrapRetryMin = 5 * time.Minute
+	bootstrapRetryMax = time.Hour
+)
+
+// nextRefresh returns the wait before the next round after the given number
+// of consecutive failed ones: the regular interval after a success, the retry
+// delay otherwise, never more than the interval.
+func nextRefresh(interval time.Duration, failures int) time.Duration {
+	if failures == 0 {
+		return interval
+	}
+	delay := bootstrapRetryMin
+	for i := 1; i < failures && delay < bootstrapRetryMax; i++ {
+		delay *= 2
+	}
+	return min(delay, bootstrapRetryMax, interval)
+}
+
 // StartBootstrapRefresh fetches IANA data immediately on startup, then
-// refreshes on the given interval. Stops when ctx is cancelled.
+// refreshes on the given interval, sooner after a failed round (see
+// nextRefresh). Stops when ctx is cancelled.
 // interval must be positive; callers should guard with interval > 0.
 func StartBootstrapRefresh(ctx context.Context, client *http.Client, interval time.Duration) {
 	if interval <= 0 {
@@ -257,7 +279,7 @@ func StartBootstrapRefresh(ctx context.Context, client *http.Client, interval ti
 	// lastGood holds each category's most recent successful fetch. refresh
 	// only ever runs on the single goroutine below, so no locking is needed.
 	lastGood := make(map[string]map[string]string)
-	refresh := func() {
+	refresh := func() (ok bool) {
 		fetchCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 
@@ -274,19 +296,23 @@ func StartBootstrapRefresh(ctx context.Context, client *http.Client, interval ti
 			metrics.BootstrapLastFetchTimestamp.Set(float64(time.Now().Unix()))
 			slog.Info("RDAP bootstrap index updated", "entries", entries)
 		}
+		return outcome == "success"
 	}
 
 	// Initial fetch at startup (non-blocking).
 	go func() {
-		refresh()
-
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
+		failures := 0
 		for {
+			if refresh() {
+				failures = 0
+			} else {
+				failures++
+			}
+			timer := time.NewTimer(nextRefresh(interval, failures))
 			select {
-			case <-ticker.C:
-				refresh()
+			case <-timer.C:
 			case <-ctx.Done():
+				timer.Stop()
 				return
 			}
 		}

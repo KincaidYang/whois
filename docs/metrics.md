@@ -132,7 +132,9 @@ upstream capacity; those that wait past their deadline are answered 429.
 
 ### `whois_bootstrap_refresh_total{result}`
 
-Counter of IANA RDAP bootstrap refresh rounds, one per `bootstrap.interval`.
+Counter of IANA RDAP bootstrap refresh rounds: one per `bootstrap.interval`,
+and after a round that was not a `success`, retries after 5 minutes, then at
+doubling intervals up to an hour.
 `result` is:
 
 - `success` — all four bootstrap files fetched and valid

@@ -33,6 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that would have to query a registry gets 429. Slow registries filling the
   slots used to block cached answers too. In `whois_http_requests_total` these
   429s now carry the query's own `type` instead of `unknown`.
+- A failed or partial IANA RDAP bootstrap refresh is retried after 5 minutes,
+  then at doubling intervals up to an hour, instead of after a whole
+  `bootstrap.interval` (usually a day).
 - The configuration file is now read with `go.yaml.in/yaml/v4`, the maintained
   successor of `gopkg.in/yaml.v3`. Configurations are parsed exactly as before;
   only the wording of some startup errors for an invalid `config.yaml` differs
