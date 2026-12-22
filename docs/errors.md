@@ -74,7 +74,8 @@ a short delay before retrying is enough.
 
 ## upstream-rate-limited
 
-**Status: 503.** The upstream registry answered the RDAP query with HTTP 429:
+**Status: 503.** The upstream registry answered the RDAP query with HTTP 429, or
+a `.cn`, `.中国` or `.中國` WHOIS query with "Queried interval is too short.":
 it is rate limiting queries from this instance's address. The response
 carries the registry's `Retry-After` (in seconds, capped at one hour) when it
 sent one. The result is not cached, so a later request queries the registry

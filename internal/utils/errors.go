@@ -26,7 +26,8 @@ var (
 )
 
 // UpstreamRateLimitedError is returned when the upstream registry answered
-// HTTP 429: it is throttling this instance's address. RetryAfter is the delay
+// HTTP 429, or a WHOIS notice a parser knows to mean the same: it is
+// throttling this instance's address. RetryAfter is the delay
 // the registry asked for, or 0 when it gave none.
 type UpstreamRateLimitedError struct {
 	RetryAfter time.Duration

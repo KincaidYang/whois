@@ -103,7 +103,7 @@ from a problem in this instance. `reason` is:
 
 | `reason` | Meaning |
 |---|---|
-| `rate_limited` | The registry answered HTTP 429 |
+| `rate_limited` | The registry answered HTTP 429, or CNNIC (`.cn`, `.中国`, `.中國`) its WHOIS notice "Queried interval is too short." |
 | `denied` | The registry answered HTTP 403, usually a reserved or restricted name |
 | `timeout` | No complete answer in time (10 s per query) |
 | `connect` | DNS, TCP, TLS or proxy failure, a refused address or redirect, or a connection that broke off |
@@ -113,7 +113,7 @@ Each query counts once, however many requests were waiting for it. Not-found
 answers are not failures, and cached results are not queries. A series appears
 only after the first failure of its kind.
 
-WHOIS has no status codes, so a rate-limit notice sent as text is counted as
+WHOIS has no status codes, so any other rate-limit notice sent as text is counted as
 `bad_response` for a TLD with a parser, and not at all for a TLD without one
 or for `?raw=1`, where the text is passed through as is.
 

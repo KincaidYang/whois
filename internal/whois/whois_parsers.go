@@ -153,8 +153,8 @@ var (
 
 // ErrUnrecognizedResponse marks a WHOIS answer that is neither a record the
 // parser could read (required fields missing) nor the registry's explicit
-// not-found message: a rate-limit or maintenance notice, a changed format, a
-// truncated reply. It is not cached, so the next request asks again — unlike
+// not-found message: a maintenance notice, a changed format, a truncated
+// reply, or a rate-limit notice no parser knows. It is not cached, so the next request asks again — unlike
 // ErrDomainNotFound, which is a 404 and negative-cached.
 var ErrUnrecognizedResponse = errors.New("unrecognized WHOIS response")
 
@@ -181,6 +181,16 @@ const (
 	markerKRRestricted = "restricted to specifically qualified registrants"
 )
 
+// noticeCNThrottled is the first line of CNNIC's answer to a client that
+// queries too fast, sent instead of a record.
+const noticeCNThrottled = "Queried interval is too short."
+
+// firstLine returns the first line of a response that is not blank, trimmed.
+func firstLine(response string) string {
+	first, _, _ := strings.Cut(strings.TrimSpace(response), "\n")
+	return strings.TrimSpace(first)
+}
+
 // notFoundOr classifies a response a parser could not read a record from:
 // ErrDomainNotFound when it carries one of the registry's not-found markers,
 // ErrUnrecognizedResponse (with the first line, for the logs) otherwise.
@@ -193,8 +203,7 @@ func notFoundOr(response string, markers ...string) error {
 			return utils.ErrDomainNotFound
 		}
 	}
-	first, _, _ := strings.Cut(strings.TrimSpace(response), "\n")
-	return fmt.Errorf("%w: %.120q", ErrUnrecognizedResponse, strings.TrimSpace(first))
+	return fmt.Errorf("%w: %.120q", ErrUnrecognizedResponse, firstLine(response))
 }
 
 // newDomainInfo seeds a DomainInfo with the v2 invariants shared by every
@@ -319,6 +328,11 @@ func ParseWhoisResponseCN(response string, domain string) (model.DomainInfo, err
 	}
 
 	if domainInfo.Registrar == "" || domainInfo.RegistrationDate == "" || domainInfo.ExpirationDate == "" {
+		// The whole line has to match, so no text inside a record can be
+		// taken for the notice.
+		if strings.EqualFold(firstLine(response), noticeCNThrottled) {
+			return model.DomainInfo{}, &utils.UpstreamRateLimitedError{}
+		}
 		return model.DomainInfo{}, notFoundOr(response, markerCN, markerCNReserved)
 	}
 
