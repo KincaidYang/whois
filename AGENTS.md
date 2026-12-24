@@ -21,8 +21,8 @@ README covers what it does and how it is configured.
 - `internal/serverlist/rdap_servers.go` and `whois_servers.go` are generated
   mirrors of IANA's data; do not edit them. A monthly workflow regenerates them.
   Additions and corrections go in `rdap_servers_custom.go`.
-- WHOIS parsers for TLDs that moved to RDAP stay in the code, with their
-  registration in `whoisParsers` commented out.
+- When a TLD moves to RDAP, comment out its parser in `whoisParsers`. Delete the
+  parser once the move has proved stable; git history keeps it.
 - A change users can notice needs an entry under `Unreleased` in
   `CHANGELOG.md`, and the same edit in `README.md` and `README_EN.md` if it
   touches either.

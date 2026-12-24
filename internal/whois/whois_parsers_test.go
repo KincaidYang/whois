@@ -236,48 +236,6 @@ func TestParseWhoisResponseHK_NotFound(t *testing.T) {
 	}
 }
 
-func TestParseWhoisResponseTW(t *testing.T) {
-	response := `Registration Service Provider: Example TW Registrar
-Domain Status: active
-Record created on 2010-03-01 08:00:00
-Record expires on 2026-03-01 08:00:00
-DNSSEC: unsigned
-Domain servers in listed order:
-   ns1.example.com
-   ns2.example.com
-
-`
-	domain := "example.tw"
-	info, err := ParseWhoisResponseTW(response, domain)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if info.Registrar != "Example TW Registrar" {
-		t.Errorf("Registrar: got %q", info.Registrar)
-	}
-	// Dates converted from CST (UTC+8) to UTC: 08:00:00 CST = 00:00:00 UTC
-	if info.RegistrationDate != "2010-03-01T00:00:00Z" {
-		t.Errorf("RegistrationDate: got %q, want 2010-03-01T00:00:00Z", info.RegistrationDate)
-	}
-	if info.ExpirationDate != "2026-03-01T00:00:00Z" {
-		t.Errorf("ExpirationDate: got %q, want 2026-03-01T00:00:00Z", info.ExpirationDate)
-	}
-	if len(info.Status) == 0 || info.Status[0] != "active" {
-		t.Errorf("Status: got %v", info.Status)
-	}
-	if len(info.Nameservers) != 2 {
-		t.Errorf("Nameservers count: got %d, want 2", len(info.Nameservers))
-	}
-}
-
-func TestParseWhoisResponseTW_NotFound(t *testing.T) {
-	response := "No Found\n" // live whois.twnic.net.tw
-	_, err := ParseWhoisResponseTW(response, "notfound.tw")
-	if !errors.Is(err, utils.ErrDomainNotFound) {
-		t.Errorf("expected ErrDomainNotFound, got %v", err)
-	}
-}
-
 func TestParseWhoisResponseSO(t *testing.T) {
 	response := `Registrar: Example SO Registrar
 Domain Status: active
@@ -433,85 +391,6 @@ Domain name servers:
 func TestParseWhoisResponseMO_NotFound(t *testing.T) {
 	response := "% Domain Information over Whois protocol\n%\n\nNo match for notfound.mo\n" // live whois.monic.mo
 	_, err := ParseWhoisResponseMO(response, "notfound.mo")
-	if !errors.Is(err, utils.ErrDomainNotFound) {
-		t.Errorf("expected ErrDomainNotFound, got %v", err)
-	}
-}
-
-func TestParseWhoisResponseAU(t *testing.T) {
-	response := "Registrar Name: Example AU Registrar\r\n" +
-		"Registrar IANA ID: 9012\r\n" +
-		"Status: serverHold\r\n" +
-		"Creation Date: 2010-03-01T00:00:00Z\r\n" +
-		"Registry Expiry Date: 2026-03-01T00:00:00Z\r\n" +
-		"Last Modified: 2025-01-01T00:00:00Z\r\n" +
-		"Name Server: ns1.example.au\r\n" +
-		"Name Server: ns2.example.au\r\n" +
-		"DNSSEC: unsigned\r\n" +
-		"Last update of WHOIS database: 2025-10-12T00:00:00Z\r\n"
-
-	domain := "example.com.au"
-	info, err := ParseWhoisResponseAU(response, domain)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if info.Registrar != "Example AU Registrar" {
-		t.Errorf("Registrar: got %q", info.Registrar)
-	}
-	if info.RegistrationDate != "2010-03-01T00:00:00Z" {
-		t.Errorf("RegistrationDate: got %q", info.RegistrationDate)
-	}
-	if info.ExpirationDate != "2026-03-01T00:00:00Z" {
-		t.Errorf("ExpirationDate: got %q", info.ExpirationDate)
-	}
-	if len(info.Nameservers) != 2 {
-		t.Errorf("Nameservers count: got %d, want 2", len(info.Nameservers))
-	}
-	if len(info.Status) == 0 || info.Status[0] != "serverHold" {
-		t.Errorf("Status: got %v", info.Status)
-	}
-}
-
-func TestParseWhoisResponseAU_NotFound(t *testing.T) {
-	response := "Domain not found.\r\n" // live whois.auda.org.au
-	_, err := ParseWhoisResponseAU(response, "notfound.com.au")
-	if !errors.Is(err, utils.ErrDomainNotFound) {
-		t.Errorf("expected ErrDomainNotFound, got %v", err)
-	}
-}
-
-func TestParseWhoisResponseSG(t *testing.T) {
-	response := "Registrar: Example SG Registrar\r\n" +
-		"Domain Status: Active\r\n" +
-		"Creation Date: 2010-03-01T00:00:00Z\r\n" +
-		"Expiration Date: 2026-03-01T00:00:00Z\r\n" +
-		"Modified Date: 2025-01-01T00:00:00Z\r\n" +
-		"Name Servers: ns1.example.sg\r\n" +
-		"Name Servers: ns2.example.sg\r\n" +
-		"DNSSEC: unsigned\r\n"
-
-	domain := "example.sg"
-	info, err := ParseWhoisResponseSG(response, domain)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if info.Registrar != "Example SG Registrar" {
-		t.Errorf("Registrar: got %q", info.Registrar)
-	}
-	if info.RegistrationDate != "2010-03-01T00:00:00Z" {
-		t.Errorf("RegistrationDate: got %q", info.RegistrationDate)
-	}
-	if info.ExpirationDate != "2026-03-01T00:00:00Z" {
-		t.Errorf("ExpirationDate: got %q", info.ExpirationDate)
-	}
-	if len(info.Nameservers) != 2 {
-		t.Errorf("Nameservers count: got %d, want 2", len(info.Nameservers))
-	}
-}
-
-func TestParseWhoisResponseSG_NotFound(t *testing.T) {
-	response := "Not found: notfound.sg\r\n" // live whois.sgnic.sg
-	_, err := ParseWhoisResponseSG(response, "notfound.sg")
 	if !errors.Is(err, utils.ErrDomainNotFound) {
 		t.Errorf("expected ErrDomainNotFound, got %v", err)
 	}
@@ -677,122 +556,6 @@ Status: AVAILABLE
 `
 
 	_, err := ParseWhoisResponseEU(response, "zzz-notexist.eu")
-	if !errors.Is(err, utils.ErrDomainNotFound) {
-		t.Errorf("expected ErrDomainNotFound, got %v", err)
-	}
-}
-
-func TestParseWhoisResponseKR(t *testing.T) {
-	// 真实 whois.kr 响应节选（韩文段在前、英文段在后）
-	response := `query : naver.kr
-
-
-# KOREAN(UTF8)
-
-도메인이름                  : naver.kr
-등록일                      : 2007. 02. 28.
-최근 정보 변경일            : 2018. 02. 28.
-사용 종료일                 : 2027. 02. 28.
-등록대행자                  : (주)가비아(http://www.gabia.co.kr)
-DNSSEC                      : 미서명
-
-1차 네임서버 정보
-   호스트이름               : ns1.naver.com
-
-2차 네임서버 정보
-   호스트이름               : ns2.naver.com
-
-
-# ENGLISH
-
-Domain Name                 : naver.kr
-Registrant                  : NAVER Corp.
-Registrant Address          : 6 Buljung-ro, Bundang-gu, Seongnam-si, Gyeonggi-do, 463-867, Korea, &nbsp;
-Registrant Zip Code         : 463867
-Administrative Contact(AC)  : NAVER Corp.
-AC E-Mail                   : dl_ssl@navercorp.com
-AC Phone Number             : +82.28293528
-Registered Date             : 2007. 02. 28.
-Last Updated Date           : 2018. 02. 28.
-Expiration Date             : 2027. 02. 28.
-Publishes                   : Y
-Authorized Agency           : Gabia, Inc.(http://www.gabia.co.kr)
-DNSSEC                      : unsigned
-
-Primary Name Server
-   Host Name                : ns1.naver.com
-
-Secondary Name Server
-   Host Name                : ns2.naver.com
-
-
-- KISA/KRNIC WHOIS Service -
-`
-
-	domain := "naver.kr"
-	expected := model.DomainInfo{
-		ObjectClassName:  model.ObjectClassDomain,
-		LdhName:          domain,
-		RegistrationDate: "2007-02-28",
-		LastChangedDate:  "2018-02-28",
-		ExpirationDate:   "2027-02-28",
-		Registrar:        "Gabia, Inc.",
-		Nameservers:      []string{"ns1.naver.com", "ns2.naver.com"},
-		SecureDNS:        &model.SecureDNS{DelegationSigned: false},
-	}
-
-	domainInfo, err := ParseWhoisResponseKR(response, domain)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if !reflect.DeepEqual(domainInfo, expected) {
-		t.Errorf("expected %+v, got %+v", expected, domainInfo)
-	}
-}
-
-func TestParseWhoisResponseKR_NotFound(t *testing.T) {
-	response := `query : zzz-notexist.kr
-
-
-# KOREAN(UTF8)
-
-상기 도메인이름은 등록되어 있지 않습니다.
-
-
-# ENGLISH
-
-The requested domain was not found in the Registry or Registrar’s WHOIS Server.
-
-
-- KISA/KRNIC WHOIS Service -
-`
-
-	_, err := ParseWhoisResponseKR(response, "zzz-notexist.kr")
-	if !errors.Is(err, utils.ErrDomainNotFound) {
-		t.Errorf("expected ErrDomainNotFound, got %v", err)
-	}
-}
-
-func TestParseWhoisResponseKR_Restricted(t *testing.T) {
-	// 注册资格受限的域名（如 nic.kr）不返回任何字段
-	response := `query : nic.kr
-
-
-# KOREAN(UTF8)
-
-상기 도메인이름은 도메인이름의 안정적 관리와 공공의 이익 등을 위하여 
-등록자격이 제한된 도메인이름입니다.
-
-
-# ENGLISH
-
-This request domain name is restricted to specifically qualified registrants for stable management of domain names and public interest.
-
-
-- KISA/KRNIC WHOIS Service -
-`
-
-	_, err := ParseWhoisResponseKR(response, "nic.kr")
 	if !errors.Is(err, utils.ErrDomainNotFound) {
 		t.Errorf("expected ErrDomainNotFound, got %v", err)
 	}
@@ -1023,11 +786,10 @@ func TestParseWhoisResponseRU_NameserverTrailingDot(t *testing.T) {
 // registered name would be a wrong, sticky answer.
 func TestParseWhoisUnreadableIsNotNotFound(t *testing.T) {
 	parsers := map[string]func(string, string) (model.DomainInfo, error){
-		"cn": ParseWhoisResponseCN, "hk": ParseWhoisResponseHK, "tw": ParseWhoisResponseTW,
+		"cn": ParseWhoisResponseCN, "hk": ParseWhoisResponseHK,
 		"so": ParseWhoisResponseSO, "ru": ParseWhoisResponseRU, "sb": ParseWhoisResponseSB,
-		"mo": ParseWhoisResponseMO, "au": ParseWhoisResponseAU, "sg": ParseWhoisResponseSG,
+		"mo": ParseWhoisResponseMO,
 		"la": ParseWhoisResponseLA, "jp": ParseWhoisResponseJP, "eu": ParseWhoisResponseEU,
-		"kr": ParseWhoisResponseKR,
 	}
 	responses := []string{
 		"",

@@ -14,8 +14,7 @@ import (
 
 // Registry-local zones for WHOIS responses whose timestamps carry no offset.
 var (
-	zoneCST = time.FixedZone("CST", 8*3600) // .cn .tw .mo (China Standard Time)
-	zoneSGT = time.FixedZone("SGT", 8*3600) // .sg
+	zoneCST = time.FixedZone("CST", 8*3600) // .cn .mo (China Standard Time)
 	zoneJST = time.FixedZone("JST", 9*3600) // .jp
 )
 
@@ -36,14 +35,6 @@ var (
 	reHKDNSSEC       = regexp.MustCompile(`DNSSEC: (.*)`)
 	reHKRegistrar    = regexp.MustCompile(`Registrar Name: (.*)`)
 	reHKDomainStatus = regexp.MustCompile(`Domain Status: (.*)`)
-
-	// TW
-	reTWRegistrar    = regexp.MustCompile(`Registration Service Provider: (.*)`)
-	reTWDomainStatus = regexp.MustCompile(`Domain Status: (.*)`)
-	reTWCreationDate = regexp.MustCompile(`Record created on ([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2})`)
-	reTWExpiryDate   = regexp.MustCompile(`Record expires on ([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2})`)
-	reTWNameServer   = regexp.MustCompile(`(?s)Domain servers in listed order:\n\s+(.*?)\n\n`)
-	reTWDNSSEC       = regexp.MustCompile(`DNSSEC: (.*)`)
 
 	// SO
 	reSORegistrar          = regexp.MustCompile(`Registrar: (.*)`)
@@ -82,27 +73,6 @@ var (
 	reMOExpiryDate   = regexp.MustCompile(`Record expires on (.*)`)
 	reMONameServer   = regexp.MustCompile(`Domain name servers:\s*\n\s*-+\n((?:.+\n)+)`)
 
-	// AU
-	reAURegistrar          = regexp.MustCompile(`Registrar Name: (.*)`)
-	reAURegistrarIANAID    = regexp.MustCompile(`Registrar IANA ID: (.*)`)
-	reAUDomainStatus       = regexp.MustCompile(`Status: (.*)`)
-	reAUCreationDate       = regexp.MustCompile(`Creation Date: (.*)`)
-	reAUExpiryDate         = regexp.MustCompile(`Registry Expiry Date: (.*)`)
-	reAUUpdatedDate        = regexp.MustCompile(`Last Modified: (.*)`)
-	reAUNameServer         = regexp.MustCompile(`Name Server: (.*)`)
-	reAUDNSSEC             = regexp.MustCompile(`DNSSEC: (.*)`)
-	reAUDNSSecDSData       = regexp.MustCompile(`DNSSEC DS Data: (.*)`)
-	reAULastUpdateOfRDAPDB = regexp.MustCompile(`Last update of WHOIS database: ([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)`)
-
-	// SG
-	reSGCreationDate = regexp.MustCompile(`Creation Date:\s+(.*)`)
-	reSGExpiryDate   = regexp.MustCompile(`Expiration Date:\s+(.*)`)
-	reSGNameServer   = regexp.MustCompile(`Name Servers?:\s+(.*)`)
-	reSGDNSSEC       = regexp.MustCompile(`DNSSEC:\s+(.*)`)
-	reSGRegistrar    = regexp.MustCompile(`Registrar:\s+(.*)`)
-	reSGDomainStatus = regexp.MustCompile(`Domain Status:\s+(.*)`)
-	reSGUpdatedDate  = regexp.MustCompile(`Modified Date:\s+(.*)`)
-
 	// LA
 	reLARegistrar          = regexp.MustCompile(`Registrar:\s+(.+)`)
 	reLARegistrarIANAID    = regexp.MustCompile(`Registrar IANA ID:[ \t]*(.*)`)
@@ -120,14 +90,6 @@ var (
 	reEUNameServers   = regexp.MustCompile(`(?s)Name servers:\s*\n(.*?)\n\s*\n`)
 	reEUStatus        = regexp.MustCompile(`Status:\s*(.*)`)
 	reEUKeys          = regexp.MustCompile(`\nKeys:\s*\n`)
-
-	// KR (KISA/KRNIC)。响应分韩文/英文两段，只解析 "# ENGLISH" 之后的部分。
-	reKRCreationDate = regexp.MustCompile(`Registered Date\s*:\s*(.*)`)
-	reKRUpdatedDate  = regexp.MustCompile(`Last Updated Date\s*:\s*(.*)`)
-	reKRExpiryDate   = regexp.MustCompile(`Expiration Date\s*:\s*(.*)`)
-	reKRRegistrar    = regexp.MustCompile(`Authorized Agency\s*:\s*(.*)`)
-	reKRNameServer   = regexp.MustCompile(`Host Name\s*:\s*(.*)`)
-	reKRDNSSEC       = regexp.MustCompile(`DNSSEC\s*:\s*(.*)`)
 
 	// JP WHOIS 预编译正则表达式。标签与值之间只允许空格/制表符：\s 会越过
 	// 换行，把空字段读成下一行的内容。
@@ -163,22 +125,15 @@ var ErrUnrecognizedResponse = errors.New("unrecognized WHOIS response")
 const (
 	markerCN    = "No matching record"                 // CNNIC (.cn, .中国, .中國)
 	markerHK    = "The domain has not been registered" // HKIRC
-	markerTW    = "No Found"                           // TWNIC
 	markerICANN = "The queried object does not exist"  // .so, .sb, .la (ICANN-style)
 	markerRU    = "No entries found"                   // TCI (.ru, .su)
 	markerMO    = "No match for"                       // MONIC
-	markerAU    = "Domain not found"                   // auDA
-	markerSG    = "Not found:"                         // SGNIC
 	markerJP    = "No match!!"                         // JPRS
 	// Names the registry keeps back from registration (gov.cn, www.hk) get a
 	// notice instead of a record. Like an unregistered name, there is
 	// nothing to show.
 	markerCNReserved = "can not be registered online"
 	markerHKReserved = "This domain is currently not available for registration"
-	// KISA answers names reserved for qualified registrants (nic.kr) with
-	// this notice and no record; like an unregistered name, there is nothing
-	// to show.
-	markerKRRestricted = "restricted to specifically qualified registrants"
 )
 
 // noticeCNThrottled is the first line of CNNIC's answer to a client that
@@ -384,60 +339,6 @@ func ParseWhoisResponseHK(response string, domain string) (model.DomainInfo, err
 
 	if domainInfo.Registrar == "" || domainInfo.RegistrationDate == "" || domainInfo.ExpirationDate == "" {
 		return model.DomainInfo{}, notFoundOr(response, markerHK, markerHKReserved)
-	}
-
-	return domainInfo, nil
-}
-
-func ParseWhoisResponseTW(response string, domain string) (model.DomainInfo, error) {
-	domainInfo := newDomainInfo(domain)
-
-	// Normalize CRLF so the blank-line-terminated nameserver block regex matches.
-	response = strings.ReplaceAll(response, "\r", "")
-
-	// 解析注册商
-	matchRegistrar := reTWRegistrar.FindStringSubmatch(response)
-	if len(matchRegistrar) > 1 {
-		domainInfo.Registrar = strings.TrimSpace(matchRegistrar[1])
-	}
-
-	// 解析域名状态
-	matchDomainStatuses := reTWDomainStatus.FindAllStringSubmatch(response, -1)
-	if len(matchDomainStatuses) > 0 {
-		domainInfo.Status = make([]string, len(matchDomainStatuses))
-		for i, match := range matchDomainStatuses {
-			domainInfo.Status[i] = strings.TrimSpace(match[1])
-		}
-		domainInfo.Status = model.CleanStatus(domainInfo.Status)
-	}
-
-	// 解析创建日期（TWNIC 时间为台北时间，转换为 UTC）
-	matchCreationDate := reTWCreationDate.FindStringSubmatch(response)
-	if len(matchCreationDate) > 1 {
-		domainInfo.RegistrationDate = normDate(matchCreationDate[1], zoneCST)
-	}
-
-	// 解析过期日期
-	matchExpiryDate := reTWExpiryDate.FindStringSubmatch(response)
-	if len(matchExpiryDate) > 1 {
-		domainInfo.ExpirationDate = normDate(matchExpiryDate[1], zoneCST)
-	}
-
-	// 解析名称服务器
-	matchNameServers := reTWNameServer.FindStringSubmatch(response)
-	if len(matchNameServers) > 1 {
-		servers := strings.Split(strings.TrimSpace(matchNameServers[1]), "\n")
-		domainInfo.Nameservers = lowerAll(servers)
-	}
-
-	// 解析 DNSSEC
-	matchDNSSEC := reTWDNSSEC.FindStringSubmatch(response)
-	if len(matchDNSSEC) > 1 {
-		domainInfo.SecureDNS = secureDNSFromString(matchDNSSEC[1])
-	}
-
-	if domainInfo.Registrar == "" || domainInfo.RegistrationDate == "" || domainInfo.ExpirationDate == "" {
-		return model.DomainInfo{}, notFoundOr(response, markerTW)
 	}
 
 	return domainInfo, nil
@@ -699,150 +600,6 @@ func ParseWhoisResponseMO(response string, domain string) (model.DomainInfo, err
 	return domainInfo, nil
 }
 
-func ParseWhoisResponseAU(response string, domain string) (model.DomainInfo, error) {
-	domainInfo := newDomainInfo(domain)
-
-	// 清理响应数据
-	cleanedResponse := strings.ReplaceAll(response, "\r", "")
-
-	// 解析创建日期
-	matchCreationDate := reAUCreationDate.FindStringSubmatch(cleanedResponse)
-	if len(matchCreationDate) > 1 {
-		domainInfo.RegistrationDate = normDate(matchCreationDate[1], time.UTC)
-	}
-
-	// 解析过期日期
-	matchExpiryDate := reAUExpiryDate.FindStringSubmatch(cleanedResponse)
-	if len(matchExpiryDate) > 1 {
-		domainInfo.ExpirationDate = normDate(matchExpiryDate[1], time.UTC)
-	}
-
-	// 解析更新日期
-	matchUpdatedDate := reAUUpdatedDate.FindStringSubmatch(cleanedResponse)
-	if len(matchUpdatedDate) > 1 {
-		domainInfo.LastChangedDate = normDate(matchUpdatedDate[1], time.UTC)
-	}
-
-	// 解析名称服务器
-	matchNameServers := reAUNameServer.FindAllStringSubmatch(cleanedResponse, -1)
-	if len(matchNameServers) > 0 {
-		domainInfo.Nameservers = make([]string, len(matchNameServers))
-		for i, match := range matchNameServers {
-			domainInfo.Nameservers[i] = match[1]
-		}
-		domainInfo.Nameservers = lowerAll(domainInfo.Nameservers)
-	}
-
-	// 解析 DNSSEC
-	matchDNSSEC := reAUDNSSEC.FindStringSubmatch(cleanedResponse)
-	if len(matchDNSSEC) > 1 {
-		domainInfo.SecureDNS = secureDNSFromString(matchDNSSEC[1])
-	}
-
-	// 解析注册商
-	matchRegistrar := reAURegistrar.FindStringSubmatch(cleanedResponse)
-	if len(matchRegistrar) > 1 {
-		domainInfo.Registrar = strings.TrimSpace(matchRegistrar[1])
-	}
-
-	// 解析域名状态
-	matchDomainStatuses := reAUDomainStatus.FindAllStringSubmatch(cleanedResponse, -1)
-	if len(matchDomainStatuses) > 0 {
-		domainInfo.Status = make([]string, len(matchDomainStatuses))
-		for i, match := range matchDomainStatuses {
-			domainInfo.Status[i] = strings.TrimSpace(match[1])
-		}
-		domainInfo.Status = model.CleanStatus(domainInfo.Status)
-	}
-
-	// 注册商 IANA ID 在给定示例中未提供，若需要解析请确保有正确格式的数据并使用相应正则表达式
-	matchRegistrarIANAID := reAURegistrarIANAID.FindStringSubmatch(cleanedResponse)
-	if len(matchRegistrarIANAID) > 1 {
-		domainInfo.RegistrarIANAID = matchRegistrarIANAID[1]
-	}
-
-	// 解析 DNSSEC DS Data
-	matchDNSSecDSData := reAUDNSSecDSData.FindStringSubmatch(cleanedResponse)
-	if len(matchDNSSecDSData) > 1 {
-		attachDSData(&domainInfo, matchDNSSecDSData[1])
-	}
-
-	// 解析 Last update of WHOIS database
-	matchLastUpdateOfRDAPDB := reAULastUpdateOfRDAPDB.FindStringSubmatch(cleanedResponse)
-	if len(matchLastUpdateOfRDAPDB) > 1 {
-		domainInfo.LastUpdateOfRdapDb = normDate(matchLastUpdateOfRDAPDB[1], time.UTC)
-	}
-
-	if domainInfo.Registrar == "" {
-		return model.DomainInfo{}, notFoundOr(response, markerAU)
-	}
-
-	return domainInfo, nil
-}
-
-func ParseWhoisResponseSG(response string, domain string) (model.DomainInfo, error) {
-	// Registries answering with CRLF would otherwise leave a "\r" on
-	// every value captured up to the end of a line.
-	response = strings.ReplaceAll(response, "\r", "")
-	domainInfo := newDomainInfo(domain)
-
-	// 解析创建日期（SGNIC 时间为新加坡时间，转换为 UTC）
-	matchCreationDate := reSGCreationDate.FindStringSubmatch(response)
-	if len(matchCreationDate) > 1 {
-		domainInfo.RegistrationDate = normDate(strings.TrimRight(matchCreationDate[1], "\r"), zoneSGT)
-	}
-
-	// 解析过期日期
-	matchExpiryDate := reSGExpiryDate.FindStringSubmatch(response)
-	if len(matchExpiryDate) > 1 {
-		domainInfo.ExpirationDate = normDate(strings.TrimRight(matchExpiryDate[1], "\r"), zoneSGT)
-	}
-
-	// 解析更新日期
-	matchUpdatedDate := reSGUpdatedDate.FindStringSubmatch(response)
-	if len(matchUpdatedDate) > 1 {
-		domainInfo.LastChangedDate = normDate(strings.TrimRight(matchUpdatedDate[1], "\r"), zoneSGT)
-	}
-
-	// 解析名称服务器
-	matchNameServers := reSGNameServer.FindAllStringSubmatch(response, -1)
-	if len(matchNameServers) > 0 {
-		domainInfo.Nameservers = make([]string, len(matchNameServers))
-		for i, match := range matchNameServers {
-			domainInfo.Nameservers[i] = strings.TrimRight(match[1], "\r")
-		}
-		domainInfo.Nameservers = lowerAll(domainInfo.Nameservers)
-	}
-
-	// 解析 DNSSEC
-	matchDNSSEC := reSGDNSSEC.FindStringSubmatch(response)
-	if len(matchDNSSEC) > 1 {
-		domainInfo.SecureDNS = secureDNSFromString(strings.TrimRight(matchDNSSEC[1], "\r\t"))
-	}
-
-	// 解析注册商
-	matchRegistrar := reSGRegistrar.FindStringSubmatch(response)
-	if len(matchRegistrar) > 1 {
-		domainInfo.Registrar = strings.TrimRight(matchRegistrar[1], "\r")
-	}
-
-	// 解析域名状态
-	matchDomainStatuses := reSGDomainStatus.FindAllStringSubmatch(response, -1)
-	if len(matchDomainStatuses) > 0 {
-		domainInfo.Status = make([]string, len(matchDomainStatuses))
-		for i, match := range matchDomainStatuses {
-			domainInfo.Status[i] = strings.TrimRight(match[1], "\r")
-		}
-		domainInfo.Status = model.CleanStatus(domainInfo.Status)
-	}
-
-	if domainInfo.Registrar == "" || domainInfo.RegistrationDate == "" || domainInfo.ExpirationDate == "" {
-		return model.DomainInfo{}, notFoundOr(response, markerSG)
-	}
-
-	return domainInfo, nil
-}
-
 func ParseWhoisResponseLA(response string, domain string) (model.DomainInfo, error) {
 	// Registries answering with CRLF would otherwise leave a "\r" on
 	// every value captured up to the end of a line.
@@ -1054,60 +811,6 @@ func ParseWhoisResponseEU(response string, domain string) (model.DomainInfo, err
 
 	if domainInfo.Registrar == "" {
 		return model.DomainInfo{}, notFoundOr(response)
-	}
-
-	return domainInfo, nil
-}
-
-// ParseWhoisResponseKR parses KISA/KRNIC (.kr / .한국) WHOIS responses,
-// reading the "# ENGLISH" half of the bilingual output. Dates are local
-// Korean dates without a time of day ("2007. 02. 28.").
-func ParseWhoisResponseKR(response string, domain string) (model.DomainInfo, error) {
-	// Registries answering with CRLF would otherwise leave a "\r" on
-	// every value captured up to the end of a line.
-	response = strings.ReplaceAll(response, "\r", "")
-	// 未注册域名（韩英双语提示）
-	if strings.Contains(response, "The requested domain was not found in the Registry or Registrar") {
-		return model.DomainInfo{}, utils.ErrDomainNotFound
-	}
-
-	// 只解析英文段，避免韩文段的同名字段（如 "DNSSEC : 미서명"）先被匹配
-	if idx := strings.Index(response, "# ENGLISH"); idx >= 0 {
-		response = response[idx:]
-	}
-
-	domainInfo := newDomainInfo(domain)
-
-	// 解析注册/变更/过期日期（日期无时分秒，直接归一为 YYYY-MM-DD）
-	if dateStr := matchFirstGroup(reKRCreationDate, response, nil); dateStr != "" {
-		domainInfo.RegistrationDate = normDate(dateStr, nil)
-	}
-	if dateStr := matchFirstGroup(reKRUpdatedDate, response, nil); dateStr != "" {
-		domainInfo.LastChangedDate = normDate(dateStr, nil)
-	}
-	if dateStr := matchFirstGroup(reKRExpiryDate, response, nil); dateStr != "" {
-		domainInfo.ExpirationDate = normDate(dateStr, nil)
-	}
-
-	// 解析注册商，去掉附带的网址（"Gabia, Inc.(http://www.gabia.co.kr)"）
-	registrar := matchFirstGroup(reKRRegistrar, response, nil)
-	if i := strings.Index(registrar, "(http"); i >= 0 {
-		registrar = strings.TrimSpace(registrar[:i])
-	}
-	domainInfo.Registrar = registrar
-
-	// 解析域名服务器（Primary/Secondary Name Server 块中的 Host Name 行）
-	domainInfo.Nameservers = lowerAll(matchAllFirstGroup(reKRNameServer, response))
-
-	// 解析 DNSSEC（"signed" / "unsigned"）
-	if dnssec := matchFirstGroup(reKRDNSSEC, response, nil); dnssec != "" {
-		domainInfo.SecureDNS = secureDNSFromString(dnssec)
-	}
-
-	// 注册资格受限的域名（如 nic.kr）不返回任何字段，与未注册同样处理；
-	// 其他缺字段的响应（限流、维护等）不当作未注册
-	if domainInfo.RegistrationDate == "" || domainInfo.ExpirationDate == "" {
-		return model.DomainInfo{}, notFoundOr(response, markerKRRestricted)
 	}
 
 	return domainInfo, nil
