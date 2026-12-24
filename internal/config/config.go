@@ -345,6 +345,9 @@ func load() {
 			names[i] = c.Name
 		}
 		slog.Info("API key authentication enabled", "clients", names)
+		if MetricsAddr == "" {
+			slog.Info("whois_client_requests_total is not served on the main port, where any key could read it; set server.metricsAddr to get it")
+		}
 	} else {
 		// No keys configured: the instance answers queries from anyone who can
 		// reach it. That is fine behind a trusted reverse proxy or on a private

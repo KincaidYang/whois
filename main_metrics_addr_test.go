@@ -50,6 +50,30 @@ func TestMetricsAddrRemovesMainPortRoute(t *testing.T) {
 	}
 }
 
+// TestClientMetricOnlyOnMetricsAddr verifies the per-client counter, which
+// names every API key's client, is served by the server.metricsAddr listener
+// and never on the main port, even to a valid key.
+func TestClientMetricOnlyOnMetricsAddr(t *testing.T) {
+	const series = "whois_client_requests_total{"
+	withTestAuthKeys(t, "metrics-key")
+	withMetricsAddr(t, "")
+	getMetrics("metrics-key") // counted once it completes
+	w := getMetrics("metrics-key")
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "go_goroutines") {
+		t.Fatalf("expected metrics on the main port, got %d", w.Code)
+	}
+	if strings.Contains(w.Body.String(), "whois_client_requests_total") {
+		t.Error("the main port serves whois_client_requests_total")
+	}
+
+	withMetricsAddr(t, "127.0.0.1:9100")
+	rec := httptest.NewRecorder()
+	newMetricsServer().Handler.ServeHTTP(rec, httptest.NewRequest("GET", "/metrics", nil))
+	if !strings.Contains(rec.Body.String(), series) || !strings.Contains(rec.Body.String(), "go_goroutines") {
+		t.Errorf("metrics listener: want the default metrics and %s, got status %d", series, rec.Code)
+	}
+}
+
 // TestStartMetricsServer verifies the separate listener serves /metrics
 // without a key while auth is on, and nothing else.
 func TestStartMetricsServer(t *testing.T) {
