@@ -14,7 +14,7 @@ import (
 
 // Registry-local zones for WHOIS responses whose timestamps carry no offset.
 var (
-	zoneCST = time.FixedZone("CST", 8*3600) // .cn .tw .mo (China Standard Time)
+	zoneCST = time.FixedZone("CST", 8*3600) // .cn .mo (China Standard Time)
 	zoneJST = time.FixedZone("JST", 9*3600) // .jp
 )
 
