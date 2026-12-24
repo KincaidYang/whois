@@ -29,6 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   IDN equivalents, whose WHOIS replies don't, it held the time of the query
   instead; it is now left out, as RDAP results already did. The README and the
   OpenAPI document describe the field.
+- The binary in the Docker images is built without the symbol table and DWARF
+  debug information (`-s -w`), like the release archives, which makes it about
+  30% smaller. Panic stack traces are unaffected.
 
 ### Fixed
 - `.cn`, `.中国` and `.中國` lookups that CNNIC refuses with "Queried interval

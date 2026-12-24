@@ -14,7 +14,7 @@ COPY . .
 # 不传则 /info 与 MCP 的版本号显示为 dev
 ARG VERSION=""
 ARG COMMIT=""
-RUN go build -ldflags "-X github.com/KincaidYang/whois/internal/config.buildVersion=${VERSION} -X github.com/KincaidYang/whois/internal/config.buildCommit=${COMMIT}" -o whois
+RUN go build -ldflags "-s -w -X github.com/KincaidYang/whois/internal/config.buildVersion=${VERSION} -X github.com/KincaidYang/whois/internal/config.buildCommit=${COMMIT}" -o whois
 
 FROM alpine
 
