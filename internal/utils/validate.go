@@ -12,7 +12,7 @@ import (
 // both validate input identically.
 var (
 	asnRegex = regexp.MustCompile(`^(?i)(as|asn)?\d+$`)
-	// domainRegex is matched against the ASCII/punycode form (see IsDomain), so
+	// domainRegex is matched against the ASCII/punycode form (see domainASCII), so
 	// the final label may be either an alphabetic TLD or a punycode TLD such as
 	// "xn--fiqs8s" (.中国), which contains digits and hyphens.
 	domainRegex = regexp.MustCompile(`^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+(?:[a-zA-Z]{2,63}|xn--[a-zA-Z0-9-]{1,59})$`)
@@ -94,16 +94,9 @@ func ClassifyResource(s string) (kind, canonical string) {
 	return KindUnknown, s
 }
 
-// IsDomain reports whether the given resource is a valid domain name.
-// IDN (Unicode) domains such as "müller.de" or "例子.cn" are accepted: they
-// are validated in their ASCII form, as ClassifyResource returns them.
-func IsDomain(resource string) bool {
-	_, ok := domainASCII(resource)
-	return ok
-}
-
 // domainASCII converts name with DomainToASCII and reports whether the result
-// is a valid domain name. idnaProfile enforces the DNS length limits.
+// is a valid domain name. IDN (Unicode) names such as "müller.de" or "例子.cn"
+// are accepted. idnaProfile enforces the DNS length limits.
 func domainASCII(name string) (string, bool) {
 	ascii, err := DomainToASCII(name)
 	if err != nil || !domainRegex.MatchString(ascii) {

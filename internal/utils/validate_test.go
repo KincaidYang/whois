@@ -74,7 +74,7 @@ func TestClassifyResource(t *testing.T) {
 	}
 }
 
-func TestIsDomain(t *testing.T) {
+func TestDomainASCIIValidity(t *testing.T) {
 	tests := []struct {
 		input    string
 		expected bool
@@ -118,9 +118,9 @@ func TestIsDomain(t *testing.T) {
 	}
 
 	for _, test := range tests {
-		result := IsDomain(test.input)
+		_, result := domainASCII(test.input)
 		if result != test.expected {
-			t.Errorf("IsDomain(%q) = %v; want %v", test.input, result, test.expected)
+			t.Errorf("domainASCII(%q) valid = %v; want %v", test.input, result, test.expected)
 		}
 	}
 }

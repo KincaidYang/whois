@@ -1,0 +1,48 @@
+# Fuzzes the parsers of outside input for crashes. The Go workflow already runs
+# each target's seed inputs as ordinary tests; this looks for new ones.
+name: Fuzz
+
+on:
+  schedule:
+    # 05:17 UTC on the 1st of each month.
+    - cron: "17 5 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    name: ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - package: ./internal/whois
+            target: FuzzParseWhoisResponse
+          - package: ./internal/rdap
+            target: FuzzParseRDAPResponse
+          - package: ./internal/utils
+            target: FuzzClassifyResource
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Fuzz
+        run: go test ${{ matrix.package }} -run '^$' -fuzz '^${{ matrix.target }}$' -fuzztime 5m -fuzzminimizetime 10s
+
+      # Commit the file under the package's testdata/fuzz with the fix: the
+      # input then runs as an ordinary test from there on.
+      - name: Upload the crashing input
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.target }}
+          path: ${{ matrix.package }}/testdata/fuzz
+          if-no-files-found: ignore
