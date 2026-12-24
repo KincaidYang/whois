@@ -82,10 +82,11 @@ func finalizeDomainInfo(info *model.DomainInfo, domain string) {
 // whoisParsers is a map from top-level domain (TLD) to a function that can parse
 // the WHOIS response for that TLD into a DomainInfo structure.
 // A parser only runs for a TLD without an RDAP server: domain lookups prefer
-// RDAP, and ?raw output is never parsed. Registrations whose TLD has since
-// moved to RDAP are commented out below rather than deleted — the functions
-// and their tests stay — so a TLD that ever loses RDAP again can be switched
-// back with one line.
+// RDAP, and ?raw output is never parsed. Registrations whose TLD has
+// recently moved to RDAP are commented out below, so that one losing RDAP
+// again can be switched back with one line. Older ones (.tw, .sg, .au, .kr,
+// .한국) are deleted: registries change their output, so they would need
+// rewriting anyway. Commit c59c186 still has them.
 // You can add parsers for other TLDs by adding them to this map.
 var whoisParsers = map[string]func(string, string) (model.DomainInfo, error){
 	"cn":          whois.ParseWhoisResponseCN,
@@ -108,11 +109,6 @@ var whoisParsers = map[string]func(string, string) (model.DomainInfo, error){
 	// checking the parser against the registry's current output.
 	// "so":           whois.ParseWhoisResponseSO,
 	// "sb":           whois.ParseWhoisResponseSB,
-	// "tw":           whois.ParseWhoisResponseTW, // "status" left comma-joined
-	// "sg":           whois.ParseWhoisResponseSG, // predates SGNIC's current format
-	// "au":           whois.ParseWhoisResponseAU,
-	// "kr":           whois.ParseWhoisResponseKR,
-	// "xn--3e0b707e": whois.ParseWhoisResponseKR, // .한국
 }
 
 // HandleDomain function is used to handle the HTTP request for querying the RDAP (Registration Data Access Protocol) or WHOIS information for a given domain.
