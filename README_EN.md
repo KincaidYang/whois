@@ -153,7 +153,7 @@ docker run -d --name whois -p 8043:8043 \
 - **Cache Expiration**: Adjust based on query frequency, 3600 seconds recommended
 - **Memory Cache**: Fallback when Redis is unavailable; evicts least-recently-used (LRU) entries once full
 - **Negative Cache**: Briefly caches "not found / denied" results to avoid repeatedly hitting upstream for missing resources; defaults to 60 seconds
-- **Concurrency Limit**: Controls request frequency to upstream servers to avoid rate limiting
+- **Concurrency Limits**: `server.rateLimit` caps the requests handled at once, `server.upstreamLimit` the queries sent to registries at once, to avoid being rate limited by them
 - **Proxy Configuration**: Some TLDs may require proxy access. The proxy applies to RDAP queries only; WHOIS (port 43) queries and the IANA list fetch always connect directly. IP and ASN queries have no TLD, so only `all` sends them through the proxy
 - **Log Level**: `debug` logs every cache hit and upstream query dispatch — noisy under load; `info` is recommended for production
 - **Bootstrap Interval**: On startup the service immediately fetches the latest RDAP server list from IANA, then refreshes on this interval; compiled-in data serves as fallback if the fetch fails
@@ -161,7 +161,7 @@ docker run -d --name whois -p 8043:8043 \
 - **Key naming and per-key rate limits**: The object form of `auth.keys` gives each key a display name and a rate limit. The name labels the caller in the request logs (`client` field) and in the `whois_client_requests_total{client,status_code}` Prometheus metric; the limit is a token bucket (requests/minute, **a full minute's budget may be spent at once**) answering over-budget requests with 429 + `Retry-After`. Batches are charged per item: a batch of N queries costs N tokens, and so does a JSON-RPC batch of N tool calls on `/mcp`
 - **Batch queries**: Off by default. Best enabled together with `auth.keys` — an open instance offering bulk queries multiplies how fast it can be abused against upstream registries
 
-> ⚠️ **Warning:** The rate limit applies to requests from this program to WHOIS servers, not requests from users to this program. For example, if you set `server.upstreamLimit` to 50, the program will not run more than 50 queries at once against registry WHOIS/RDAP servers, but user requests to this program are unlimited. Please use Nginx or other tools to rate-limit this program, or configure a per-key `rateLimit`, to prevent malicious requests.
+> ⚠️ **Warning:** `server.rateLimit` and `server.upstreamLimit` both cap concurrency, not how often one user may ask. For example, if you set `server.upstreamLimit` to 50, the program will not run more than 50 queries at once against registry WHOIS/RDAP servers, but a single user can still keep sending requests and take up all of those slots. Please use Nginx or other tools to rate-limit this program, or configure a per-key `rateLimit`, to prevent malicious requests.
 
 ### Run
 
@@ -241,7 +241,7 @@ An OpenAPI 3.1 description of the service is available at `/openapi.json`, cover
 
 #### Caching and CORS
 
-- Successful responses carry an `X-Cache` header describing the cache outcome: `HIT` (served from the server cache), `MISS` (fetched upstream), or `REFRESH` (forced upstream by `?refresh`), plus `Cache-Control: public, max-age=<cache seconds>` for client/CDN caching.
+- Successful responses carry an `X-Cache` header describing the cache outcome: `HIT` (served from the server cache), `MISS` (fetched upstream), or `REFRESH` (forced upstream by `?refresh`), plus `Cache-Control: public, max-age=<remaining cache seconds>` for client/CDN caching. With API key authentication enabled, `public` becomes `private`, so that a CDN does not hand results to callers without a key; `?refresh` responses are `no-store`.
 - Successful (200) responses carry a strong `ETag`; send it back as `If-None-Match: <etag>` for conditional revalidation — unchanged content is answered with `304 Not Modified` and no body. `/openapi.json` supports this too.
 - Every response carries `Access-Control-Allow-Origin: *`, so the API can be called cross-origin from browser frontends directly.
 
@@ -258,6 +258,7 @@ Response:
 {
   "objectClassName": "domain",
   "ldhName": "example.com",
+  "unicodeName": "example.com",
   "registrar": "RESERVED-Internet Assigned Numbers Authority",
   "registrarIanaId": "376",
   "status": [
@@ -287,7 +288,7 @@ Response:
 }
 ```
 
-Field names and vocabulary follow [RDAP (RFC 9083)](https://www.rfc-editor.org/rfc/rfc9083): `objectClassName` identifies the object type (`domain` / `ip network` / `autnum`), and dates are normalized to RFC 3339 UTC. IDN domains additionally include a `unicodeName` field. `lastUpdateOfRdapDb` is when the registry last updated its database, taken from its answer; it is absent when the registry does not state it (e.g. `.cn`, `.hk`, `.jp`, `.eu`). For ccTLDs without a parser, the response is `{"objectClassName": "domain", "unparsed": true, "rawText": "..."}`. Such a reply, and `?raw=1` output, is cached for the full `cache.expiration` only when it contains the queried domain name; otherwise (typically a rate-limit or maintenance notice) it is cached only for `cache.negativeExpiration` (never longer than `cache.expiration`).
+Field names and vocabulary follow [RDAP (RFC 9083)](https://www.rfc-editor.org/rfc/rfc9083): `objectClassName` identifies the object type (`domain` / `ip network` / `autnum`), and dates are normalized to RFC 3339 UTC. `unicodeName` is the Unicode form of the name, the same as `ldhName` for a non-IDN domain. `status` values from RDAP are spelled like `client transfer prohibited`; those from WHOIS (e.g. `.cn`) may read `clientTransferProhibited`. `lastUpdateOfRdapDb` is when the registry last updated its database, taken from its answer; it is absent when the registry does not state it (e.g. `.cn`, `.hk`, `.jp`, `.eu`). For ccTLDs without a parser, the response is `{"objectClassName": "domain", "unparsed": true, "rawText": "..."}`. Such a reply, and `?raw=1` output, is cached for the full `cache.expiration` only when it contains the queried domain name; otherwise (typically a rate-limit or maintenance notice) it is cached only for `cache.negativeExpiration` (never longer than `cache.expiration`).
 
 #### Query Raw WHOIS Text for a Domain
 
@@ -470,11 +471,11 @@ The 0.x breaking-change period is over; see the [CHANGELOG](CHANGELOG.md) for th
 
 ## Known Issues
 
-The program queries WHOIS information from registries primarily using the RDAP protocol. However, since most ccTLDs do not support RDAP, the program will format and return the original WHOIS information as JSON data. Due to limited resources, not all ccTLD suffixes have been adapted; unadapted suffixes return `{"objectClassName": "domain", "unparsed": true, "rawText": "..."}`. If your commonly used suffix is not covered, please submit an Issue or contribute matching rules to `internal/whois/whois_parsers.go`. Thank you!
+The program queries WHOIS information from registries primarily using the RDAP protocol. However, since most ccTLDs do not support RDAP, the program will format and return the original WHOIS information as JSON data. Due to limited resources, not all ccTLD suffixes have been adapted; unadapted suffixes return `{"objectClassName": "domain", "unparsed": true, "rawText": "..."}`. If your commonly used suffix is not covered, please submit an Issue or contribute a parser in `internal/whois/whois_parsers.go` and register it in `whoisParsers` in `internal/handlers/domain.go`. Thank you!
 
 ## Dependencies
 
-This project uses the following Go standard libraries:
+This project mainly uses the following Go standard libraries:
 
 - [`bytes`](https://golang.org/pkg/bytes/): Functions for byte slice operations
 - [`context`](https://golang.org/pkg/context/): Context type for passing deadlines, cancellation signals, and request-scoped values
@@ -501,7 +502,8 @@ This project also uses the following third-party libraries:
 - [`github.com/modelcontextprotocol/go-sdk`](https://github.com/modelcontextprotocol/go-sdk): MCP (Model Context Protocol) Go SDK
 - [`golang.org/x/net/idna`](https://pkg.go.dev/golang.org/x/net/idna): IDNA (Internationalized Domain Names in Applications) implementation
 - [`golang.org/x/net/publicsuffix`](https://pkg.go.dev/golang.org/x/net/publicsuffix): Public Suffix List implementation
-- [`gopkg.in/yaml.v3`](https://gopkg.in/yaml.v3): YAML parsing library
+- [`golang.org/x/time/rate`](https://pkg.go.dev/golang.org/x/time/rate): Token bucket behind the per-key rate limits
+- [`go.yaml.in/yaml/v4`](https://pkg.go.dev/go.yaml.in/yaml/v4): YAML parsing library
 
 WHOIS/RDAP server lists are sourced from:
 - [IANA](https://www.iana.org/domains/root/db)

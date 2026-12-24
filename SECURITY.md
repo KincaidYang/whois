@@ -2,8 +2,8 @@
 
 ## Supported Versions
 
-Before v1.0.0, only the **latest release** receives security fixes. Older 0.x
-releases are not patched retroactively — please upgrade to the newest version.
+Only the **latest release** receives security fixes. Older releases are not
+patched retroactively — please upgrade to the newest version.
 
 | Version | Supported |
 | ------- | --------- |
