@@ -24,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   share, instead of being returned as unparsed text.
 
 ### Changed
+- `/metrics` on the main port no longer includes `whois_client_requests_total`.
+  With `auth.keys` set, any key could read the name and request count of every
+  other key there. The metric is now only served on `server.metricsAddr`: **if
+  you scrape it from the main port, set that address and scrape it instead.**
+  Instances that already set it are not affected.
 - `lastUpdateOfRdapDb` is only returned when the registry states when its
   database was last updated. For `.cn`, `.hk`, `.mo`, `.jp`, `.eu` and their
   IDN equivalents, whose WHOIS replies don't, it held the time of the query

@@ -5,12 +5,12 @@ runtime and process collectors the client library registers by default. The
 endpoint is not exempt from API key authentication: on an instance with
 `auth.keys` configured, the scraper needs a key like any other client.
 
-That also means every key can read the metrics, including
-`whois_client_requests_total{client}` — the name and request count of every
-other key. When keys go to several downstream users, set
-`server.metricsAddr` (`WHOIS_METRICS_ADDR`) to a loopback or internal
-address such as `127.0.0.1:9100`: `/metrics` is then served there alone,
-without a key, and the main port stops serving it.
+Since every key can read `/metrics` on the main port, it leaves out
+`whois_client_requests_total`, which holds the name and request count of every
+key. To get that metric, set `server.metricsAddr` (`WHOIS_METRICS_ADDR`) to a
+loopback or internal address such as `127.0.0.1:9100`: `/metrics` is then
+served there alone, complete and without a key, and the main port stops
+serving it. The totals on the main port still cover all keys together.
 
 ```yaml
 scrape_configs:
@@ -55,7 +55,8 @@ for how the registries themselves are behaving.
 
 ### `whois_client_requests_total{client, status_code}`
 
-Counter, **only populated when `auth.keys` is configured**. `client` is the
+Counter, **only populated when `auth.keys` is configured, and only served on
+`server.metricsAddr`**. `client` is the
 key's display name, or `unauthenticated` for requests that presented no valid
 key (counted with `status_code="401"`). This is the per-key view of traffic:
 which key is using the instance, and how much of its traffic is being rejected
@@ -249,6 +250,6 @@ histogram_quantile(0.95,
   sum by (le, type) (rate(whois_http_request_duration_seconds_bucket[5m]))
 )
 
-# Which API key is consuming the instance.
+# Which API key is consuming the instance (needs server.metricsAddr).
 sum by (client) (rate(whois_client_requests_total[5m]))
 ```

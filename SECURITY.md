@@ -74,9 +74,9 @@ consequence this section misses.
 ### Accepted
 
 - On an open instance, `/info`, `/metrics` and `/openapi.json` are open too.
-- With keys set, any key can read `/metrics`, including the names and request
-  counts of the others. Set `server.metricsAddr` to move it to an internal
-  address, where it needs no key.
+- With keys set, any key can read `/metrics` on the main port, and so the
+  totals of all keys together. The names and request counts of single keys are
+  only served on `server.metricsAddr`, which needs no key.
 - A caller without a key can use up an open instance's concurrency. Limiting
   one client is the reverse proxy's job.
 - WHOIS (port 43) is plain text, and a few RDAP servers are only listed with an

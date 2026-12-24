@@ -499,7 +499,7 @@
       "get": {
         "operationId": "metrics",
         "summary": "Prometheus metrics",
-        "description": "Not served on this port when the instance sets server.metricsAddr; metrics are then served on that separate address, without authentication.",
+        "description": "Not served on this port when the instance sets server.metricsAddr; metrics are then served on that separate address, without authentication. whois_client_requests_total is only served there, never on this port.",
         "responses": {
           "200": {
             "description": "Metrics in Prometheus text exposition format.",

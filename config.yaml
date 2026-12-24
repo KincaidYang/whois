@@ -8,9 +8,9 @@ server:
   # upstreamLimit: 60
   # Serve /metrics on its own address (host:port), without an API key, and
   # stop serving it on the main port. Keep it on loopback or an internal
-  # interface: with auth.keys set, any key could otherwise read every
-  # client's name and request counts from /metrics. Empty (the default)
-  # keeps /metrics on the main port.
+  # interface: only there does /metrics include each API key's name and
+  # request counts (whois_client_requests_total). Empty (the default) keeps
+  # /metrics on the main port, without that metric.
   # metricsAddr: "127.0.0.1:9100"
 
 log:

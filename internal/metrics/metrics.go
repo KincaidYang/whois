@@ -5,6 +5,12 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promauto"
 )
 
+// ClientRegistry holds the metrics that name API key clients. It is separate
+// from the default registry so that /metrics on the main port, which any key
+// can read, never includes them: only the server.metricsAddr listener gathers
+// both.
+var ClientRegistry = prometheus.NewRegistry()
+
 var (
 	// HTTPRequestsTotal counts completed HTTP requests by resource type and HTTP status code.
 	HTTPRequestsTotal = promauto.NewCounterVec(
@@ -28,8 +34,9 @@ var (
 	// ClientRequestsTotal counts completed HTTP requests by authenticated
 	// client name and status code. Only populated when API key authentication
 	// is enabled; requests that fail authentication are counted under the
-	// client label "unauthenticated".
-	ClientRequestsTotal = promauto.NewCounterVec(
+	// client label "unauthenticated". Served on server.metricsAddr only (see
+	// ClientRegistry).
+	ClientRequestsTotal = promauto.With(ClientRegistry).NewCounterVec(
 		prometheus.CounterOpts{
 			Name: "whois_client_requests_total",
 			Help: "Total HTTP requests by authenticated client and status code (auth enabled only).",

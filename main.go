@@ -26,6 +26,7 @@ import (
 	"github.com/KincaidYang/whois/internal/utils"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
@@ -294,14 +295,16 @@ func newServer() *http.Server {
 // newMetricsServer returns the server for server.metricsAddr, or nil when it
 // is unset. It serves only /metrics, without API key authentication: the
 // address is meant to be reachable by the Prometheus scraper alone (loopback
-// or an internal interface), and every API key could otherwise read every
-// client's name and request counts from whois_client_requests_total.
+// or an internal interface). That is why the per-client metrics
+// (metrics.ClientRegistry) are served here and not on the main port, where
+// every API key could read every other client's name and request counts.
 func newMetricsServer() *http.Server {
 	if config.MetricsAddr == "" {
 		return nil
 	}
 	mux := http.NewServeMux()
-	mux.Handle("/metrics", promhttp.Handler())
+	mux.Handle("/metrics", promhttp.InstrumentMetricHandler(prometheus.DefaultRegisterer,
+		promhttp.HandlerFor(prometheus.Gatherers{prometheus.DefaultGatherer, metrics.ClientRegistry}, promhttp.HandlerOpts{})))
 	return &http.Server{
 		Addr:              config.MetricsAddr,
 		Handler:           mux,
@@ -373,7 +376,8 @@ func registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/info", getOnly(handlers.HandleInfo))
 
 	// Prometheus metrics endpoint, unless server.metricsAddr moves it to its
-	// own listener (newMetricsServer).
+	// own listener (newMetricsServer). The default registry leaves out the
+	// per-client metrics.
 	if config.MetricsAddr == "" {
 		mux.HandleFunc("/metrics", getOnly(promhttp.Handler().ServeHTTP))
 	}
