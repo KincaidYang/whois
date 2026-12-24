@@ -36,7 +36,11 @@ results are negatively cached like not-found.
 
 **Status: 400.** The input is not a valid domain, IP address, or ASN — or a
 query parameter combination is unsupported (e.g. `?raw=1` on an IP/ASN query,
-which has no raw WHOIS form).
+which has no raw WHOIS form). A `POST /batch` body that is malformed, empty or
+over `batch.maxItems` gets the same answer.
+
+A method the endpoint does not support is answered with this type too, but with
+**status 405**, the title "Method not allowed" and an `Allow` header.
 
 ## unauthorized
 
@@ -70,7 +74,8 @@ query that reaches the concurrent-request limit is still answered if the
 result is cached; only one that needs the registry is rejected. Per-key
 rejections carry a `Retry-After` response header with the number of seconds
 until the next request is allowed; the two concurrency rejections do not, and
-a short delay before retrying is enough.
+a short delay before retrying is enough. A batch larger than the key's whole
+per-minute budget has no `Retry-After` either: it has to be made smaller.
 
 ## upstream-rate-limited
 
@@ -92,3 +97,6 @@ succeeds. Details are logged server-side with the request's `X-Request-ID`.
 
 **Status: 500.** An unexpected server-side error (cache backend failure and
 similar). Details are logged server-side with the request's `X-Request-ID`.
+
+In a batch, an item still waiting when the request's deadline passed also
+reports this type, and its `detail` says so; retry that query separately.

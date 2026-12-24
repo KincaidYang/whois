@@ -629,7 +629,7 @@
         }
       },
       "Cache-Control": {
-        "description": "Successful responses are cacheable for the server's configured cache expiration: `public, max-age=<seconds>`.",
+        "description": "How long the response may be cached: `public, max-age=<seconds>`, where the seconds are what is left of the server's own cache lifetime. `private` instead of `public` when API key authentication is enabled, and `no-store` for `?refresh`.",
         "schema": {
           "type": "string"
         }
@@ -878,7 +878,7 @@
           },
           "unicodeName": {
             "type": "string",
-            "description": "Unicode form of the name; present for IDN domains."
+            "description": "Unicode form of the name; the same as `ldhName` for a non-IDN domain."
           },
           "registrar": {
             "type": "string"

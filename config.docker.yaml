@@ -49,7 +49,9 @@ batch:
   maxItems: 10
 
 mcp:
-  # DNS-rebinding protection for the /mcp endpoint: rejects requests whose
-  # Host header is not localhost. Keep false behind a reverse proxy; set true
-  # when the server is reached directly on localhost.
+  # DNS-rebinding protection for the /mcp endpoint: rejects requests that
+  # arrive over loopback with a Host header other than localhost. It does not
+  # limit who can reach /mcp over the network (see docs/mcp.md). Keep false
+  # behind a reverse proxy on the same machine; set true when the server is
+  # reached directly on localhost.
   localhostProtection: false

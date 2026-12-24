@@ -32,6 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The binary in the Docker images is built without the symbol table and DWARF
   debug information (`-s -w`), like the release archives, which makes it about
   30% smaller. Panic stack traces are unaffected.
+- The documentation was checked against the code. Corrected in the README, the
+  OpenAPI document and `docs/errors.md`: when `unicodeName` is returned (always,
+  not only for IDNs), the `Cache-Control` values with authentication or
+  `?refresh`, what the two concurrency limits cover, and which errors carry
+  status 405 or no `Retry-After`. The service itself behaves as before.
 
 ### Fixed
 - `.cn`, `.中国` and `.中國` lookups that CNNIC refuses with "Queried interval

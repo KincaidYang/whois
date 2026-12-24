@@ -143,7 +143,7 @@ docker run -d --name whois -p 8043:8043 \
 - **缓存过期时间**：根据查询频率调整，建议3600秒
 - **内存缓存**：Redis 不可用时的兜底，达到上限后按 LRU（最近最少使用）淘汰
 - **负向缓存**：将“未找到/被拒”的查询结果短时间缓存，避免对不存在的资源反复请求上游；默认 60 秒
-- **并发限制**：控制向上游服务器的请求频率，避免被限流。
+- **并发限制**：`server.rateLimit` 限制同时处理的请求数，`server.upstreamLimit` 限制同时向注册局发起的查询数，避免被注册局限流
 - **代理配置**：某些TLD可能需要代理访问，可配置特定后缀使用代理。代理只作用于 RDAP 查询；WHOIS（43 端口）查询和 IANA 列表拉取始终直连。IP、ASN 查询没有 TLD，只有 `all` 能让它们走代理
 - **日志级别**：`debug` 会输出每次缓存命中和上游查询，流量大时噪声较高；生产环境建议保持 `info`
 - **RDAP 刷新间隔**：服务启动时会立即从 IANA 拉取最新 RDAP 服务器列表，之后按此间隔定期刷新；编译进二进制的数据作为拉取失败时的兜底
@@ -152,7 +152,7 @@ docker run -d --name whois -p 8043:8043 \
 - **批量查询**：默认关闭。建议与 `auth.keys` 一起开启——开放实例提供批量查询等于放大被滥用打上游注册局的能力
 
 
-> ⚠️ **Warning:** 限频针对的是程序向 whois 服务器发起的请求，而非用户向本程序发起的请求。例如，您将 `server.upstreamLimit` 设置为 50，那么程序同时向注册局 whois/RDAP 服务器发起的查询将不会超过 50 个，但是用户向本程序发起的请求不受限制。请您通过 Nginx 等工具对本程序进行限流，或为每个 API key 配置 `rateLimit`，以防止恶意请求。
+> ⚠️ **Warning:** `server.rateLimit` 和 `server.upstreamLimit` 限制的都是并发数，不是单个用户的请求频率。例如，您将 `server.upstreamLimit` 设置为 50，那么程序同时向注册局 whois/RDAP 服务器发起的查询将不会超过 50 个，但是单个用户仍可以不断发起请求，占满这些名额。请您通过 Nginx 等工具对本程序进行限流，或为每个 API key 配置 `rateLimit`，以防止恶意请求。
 
 ### 运行
 ```bash
@@ -214,7 +214,7 @@ WantedBy=multi-user.target
 GET 请求
 
 #### 浏览器访问
-部署后直接通过浏览器访问`http://ip:端口/你想查的域名或ip或asn`，默认端口`8043`，示例`http://1.2.3.4:8043/examlpe.com`,详细示例请参考下方
+部署后直接通过浏览器访问`http://ip:端口/你想查的域名或ip或asn`，默认端口`8043`，示例`http://1.2.3.4:8043/example.com`,详细示例请参考下方
 
 > 支持直接查询国际化域名（IDN，含中文、带变音符号等 Unicode 域名），程序会自动转换为 Punycode 后查询，例如 `http://1.2.3.4:8043/例子.cn`。大小写、全角字符和句号 `。` 等不同写法会按 UTS #46 归一，视为同一个域名。
 
@@ -238,7 +238,7 @@ curl http://localhost:8043/2001:db8::/32
 服务在 `/openapi.json` 提供 OpenAPI 3.1 描述文档，包含全部端点、响应 schema（RDAP 词汇）和错误格式，可直接导入 Postman/Swagger UI 等工具。
 
 #### 缓存与跨域
-- 成功响应带 `X-Cache` 头标识缓存状态：`HIT`（命中服务端缓存）、`MISS`（回源注册局）、`REFRESH`（`?refresh` 强制回源），以及 `Cache-Control: public, max-age=<缓存秒数>` 供客户端/CDN 缓存。
+- 成功响应带 `X-Cache` 头标识缓存状态：`HIT`（命中服务端缓存）、`MISS`（回源注册局）、`REFRESH`（`?refresh` 强制回源），以及 `Cache-Control: public, max-age=<剩余缓存秒数>` 供客户端/CDN 缓存。开启 API 认证后 `public` 变为 `private`，避免 CDN 把结果发给没有密钥的人；`?refresh` 的响应为 `no-store`。
 - 成功响应（200）带强 `ETag` 头；请求时携带 `If-None-Match: <etag>` 可做条件重验证，内容未变化时返回 `304 Not Modified`（无响应体），`/openapi.json` 同样支持。
 - 所有响应带 `Access-Control-Allow-Origin: *`，可直接在浏览器前端跨域调用。
 
@@ -251,6 +251,7 @@ curl http://localhost:8043/example.com
 {
   "objectClassName": "domain",
   "ldhName": "example.com",
+  "unicodeName": "example.com",
   "registrar": "RESERVED-Internet Assigned Numbers Authority",
   "registrarIanaId": "376",
   "status": [
@@ -280,7 +281,7 @@ curl http://localhost:8043/example.com
 }
 ```
 
-字段名与词汇遵循 [RDAP（RFC 9083）](https://www.rfc-editor.org/rfc/rfc9083)规范：`objectClassName` 标识对象类型（`domain` / `ip network` / `autnum`），日期统一为 RFC 3339 UTC 格式。查询 IDN 域名时会额外返回 `unicodeName` 字段。`lastUpdateOfRdapDb` 是注册局数据库的更新时间，取自注册局的回复；注册局没有提供时（如 `.cn`、`.hk`、`.jp`、`.eu`）不返回该字段。对于无法解析的 ccTLD，返回 `{"objectClassName": "domain", "unparsed": true, "rawText": "..."}`。这类回复以及 `?raw=1` 的原文，只有包含所查询的域名时才按 `cache.expiration` 完整缓存；否则（通常是限流或维护通知）只缓存 `cache.negativeExpiration` 的时长（不超过 `cache.expiration`）。
+字段名与词汇遵循 [RDAP（RFC 9083）](https://www.rfc-editor.org/rfc/rfc9083)规范：`objectClassName` 标识对象类型（`domain` / `ip network` / `autnum`），日期统一为 RFC 3339 UTC 格式。`unicodeName` 是域名的 Unicode 形式，非 IDN 域名与 `ldhName` 相同。`status` 在 RDAP 结果里是 `client transfer prohibited` 这样的写法，来自 WHOIS 的结果（如 `.cn`）可能是 `clientTransferProhibited`。`lastUpdateOfRdapDb` 是注册局数据库的更新时间，取自注册局的回复；注册局没有提供时（如 `.cn`、`.hk`、`.jp`、`.eu`）不返回该字段。对于无法解析的 ccTLD，返回 `{"objectClassName": "domain", "unparsed": true, "rawText": "..."}`。这类回复以及 `?raw=1` 的原文，只有包含所查询的域名时才按 `cache.expiration` 完整缓存；否则（通常是限流或维护通知）只缓存 `cache.negativeExpiration` 的时长（不超过 `cache.expiration`）。
 
 #### 查询域名原始 WHOIS 文本
 添加 `?raw=1` 参数可获取未解析的 WHOIS 原文（`text/plain`），仅支持域名查询（IP/ASN 走 RDAP，无原文形式）。原文查询直接访问 WHOIS 服务器（跳过 RDAP），若该 TLD 没有已知 WHOIS 服务器则返回 404。
@@ -476,11 +477,11 @@ curl http://localhost:8043/205794
 0.x 阶段的破坏性变更已结束，完整历史见 [CHANGELOG](CHANGELOG.md)。
 
 ## 已知问题
-程序向注册局查询 Whois 信息主要依靠 RDAP 协议查询，但由于大部分 ccTLD 不支持 RDAP 协议，程序会对其原始的 Whois 信息格式化后返回 JSON 数据。由于本人精力有限，未对所有的 ccTLD 后缀进行适配，未适配的后缀会返回 `{"objectClassName": "domain", "unparsed": true, "rawText": "..."}`，如您常用的后缀没有被覆盖，可以提交 Issue 或者贡献匹配规则至 `internal/whois/whois_parsers.go` 文件中，在此表示感谢！
+程序向注册局查询 Whois 信息主要依靠 RDAP 协议查询，但由于大部分 ccTLD 不支持 RDAP 协议，程序会对其原始的 Whois 信息格式化后返回 JSON 数据。由于本人精力有限，未对所有的 ccTLD 后缀进行适配，未适配的后缀会返回 `{"objectClassName": "domain", "unparsed": true, "rawText": "..."}`，如您常用的后缀没有被覆盖，可以提交 Issue 或者在 `internal/whois/whois_parsers.go` 中贡献解析函数，并在 `internal/handlers/domain.go` 的 `whoisParsers` 中注册，在此表示感谢！
 
 ## 项目依赖
 
-本项目使用了以下Go标准库：
+本项目主要使用了以下Go标准库：
 
 - [`bytes`](https://golang.org/pkg/bytes/)：操作字节切片的函数。
 - [`context`](https://golang.org/pkg/context/)：定义了Context类型，用于在API边界和进程之间传递截止日期、取消信号和其他请求范围的值。
@@ -507,7 +508,8 @@ curl http://localhost:8043/205794
 - [`github.com/modelcontextprotocol/go-sdk`](https://github.com/modelcontextprotocol/go-sdk)：MCP（Model Context Protocol）Go SDK。
 - [`golang.org/x/net/idna`](https://pkg.go.dev/golang.org/x/net/idna)：实现了IDNA（国际化域名在应用程序）规范。
 - [`golang.org/x/net/publicsuffix`](https://pkg.go.dev/golang.org/x/net/publicsuffix)：实现了公共后缀列表规范。
-- [`gopkg.in/yaml.v3`](https://gopkg.in/yaml.v3)：YAML 解析库。
+- [`golang.org/x/time/rate`](https://pkg.go.dev/golang.org/x/time/rate)：令牌桶限流，用于按 key 限流。
+- [`go.yaml.in/yaml/v4`](https://pkg.go.dev/go.yaml.in/yaml/v4)：YAML 解析库。
 
 WHOIS/RDAP 服务器列表来自于：
 - [IANA](https://www.iana.org/domains/root/db)
