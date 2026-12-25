@@ -49,6 +49,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `query-failed`, and count as `rate_limited` instead of `bad_response` in
   `whois_upstream_errors_total`.
 
+### Security
+- WHOIS and RDAP replies are capped at 256 KiB instead of 2 MiB. JSON encoding
+  can make a reply up to six times larger, so a hostile server answering many
+  concurrent queries could use up gigabytes of memory. Real replies are a few
+  KiB, the largest seen around 20 KiB; one over the cap is refused, as before.
+- The headers of an RDAP response are capped at 64 KiB. Go's default of 10 MiB
+  applied before.
+- Upstream connections to the deprecated ranges `fec0::/10` (site-local) and
+  `192.88.99.0/24` (6to4 relay anycast) are refused. No public registry uses
+  them, but a private network may still route them.
+
 ## [1.7.0] - 2026-12-22
 
 ### Added

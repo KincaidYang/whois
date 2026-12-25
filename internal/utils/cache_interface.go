@@ -47,7 +47,7 @@ type MemoryCache struct {
 // total size of stored keys+values; 0 disables the byte budget (maxSize
 // still applies). Without it, a workload heavy in large entries (e.g. ?raw
 // WHOIS text, or unparsed TLDs that wrap the whole raw response) can reach
-// maxSize entries at up to ~2 MiB each before the count-based limit alone
+// maxSize entries at up to ~1.5 MiB each before the count-based limit alone
 // would evict anything.
 func NewMemoryCache(maxSize int, cleanInterval time.Duration, maxBytes int64) *MemoryCache {
 	mc := &MemoryCache{

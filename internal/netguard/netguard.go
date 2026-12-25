@@ -50,6 +50,11 @@ func SetAllowPrivateForTesting(allow bool) {
 // shared address space. Multicast is refused separately; the IPv4-mapped block
 // (::ffff:0:0/96) is judged as the IPv4 address it maps, and the blocks that
 // embed an IPv4 address by the address they reach (see embeddedIPv4).
+//
+// Two deprecated blocks are refused although the registries do not mark them:
+// 192.88.99.0/24 is listed without a reachability value, and fec0::/10 is not
+// listed at all. Neither is in public use any more, but a private network may
+// still route them.
 var notGlobal = []netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"),       // "this network"
 	netip.MustParsePrefix("10.0.0.0/8"),      // private use
@@ -59,7 +64,7 @@ var notGlobal = []netip.Prefix{
 	netip.MustParsePrefix("172.16.0.0/12"),   // private use
 	netip.MustParsePrefix("192.0.0.0/24"),    // IETF protocol assignments
 	netip.MustParsePrefix("192.0.2.0/24"),    // documentation (TEST-NET-1)
-	netip.MustParsePrefix("192.88.99.2/32"),  // 6a44 relay anycast
+	netip.MustParsePrefix("192.88.99.0/24"),  // deprecated 6to4 relay anycast, includes 6a44 (192.88.99.2)
 	netip.MustParsePrefix("192.168.0.0/16"),  // private use
 	netip.MustParsePrefix("198.51.100.0/24"), // documentation (TEST-NET-2)
 	netip.MustParsePrefix("203.0.113.0/24"),  // documentation (TEST-NET-3)
@@ -74,6 +79,7 @@ var notGlobal = []netip.Prefix{
 	netip.MustParsePrefix("5f00::/16"),       // SRv6 SIDs
 	netip.MustParsePrefix("fc00::/7"),        // unique local
 	netip.MustParsePrefix("fe80::/10"),       // link-local unicast
+	netip.MustParsePrefix("fec0::/10"),       // deprecated site local
 }
 
 // globalInside lists the more specific blocks the registries mark as

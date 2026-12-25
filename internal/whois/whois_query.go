@@ -19,8 +19,11 @@ const (
 	whoisDefaultPort = "43"
 	whoisTimeout     = 10 * time.Second
 	// maxResponseSize caps how much we read from a WHOIS server to guard
-	// against a misbehaving or malicious server exhausting memory.
-	maxResponseSize = 2 << 20 // 2 MiB
+	// against a misbehaving or malicious server exhausting memory. Real
+	// replies are a few KiB. The cap has to leave room for what follows: JSON
+	// encoding turns one byte into up to six (control characters, "<"), and
+	// the encoded result is copied again on its way to the client.
+	maxResponseSize = 256 << 10 // 256 KiB
 )
 
 // ErrEmptyReply is returned when a WHOIS server closes the connection without

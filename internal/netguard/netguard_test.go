@@ -12,6 +12,11 @@ func TestBlocked(t *testing.T) {
 	cases := map[string]bool{
 		"127.0.0.1":        true,
 		"::1":              true,
+		"fec0::1":          true,
+		"feff:ffff::1":     true,
+		"192.88.99.1":      true,
+		"192.88.98.255":    false,
+		"192.88.100.0":     false,
 		"10.1.2.3":         true,
 		"172.16.0.1":       true,
 		"192.168.1.1":      true,

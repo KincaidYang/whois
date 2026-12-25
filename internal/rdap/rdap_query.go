@@ -22,7 +22,9 @@ import (
 
 // maxResponseSize caps how much we read from an RDAP server to guard against
 // a misbehaving or malicious server exhausting memory.
-const maxResponseSize = 2 << 20 // 2 MiB
+// The largest replies seen are around 20 KiB; see the WHOIS limit of the same
+// name for why the cap is not far above that.
+const maxResponseSize = 256 << 10 // 256 KiB
 
 // proxyClient is a pre-built HTTP client for proxied RDAP requests.
 // Built once on first use (after config.Load has run) to enable connection
@@ -58,6 +60,8 @@ func initProxy() {
 					MaxIdleConns:        100,
 					MaxIdleConnsPerHost: 10,
 					IdleConnTimeout:     90 * time.Second,
+
+					MaxResponseHeaderBytes: config.MaxResponseHeaderBytes,
 				},
 				CheckRedirect: netguard.CheckRedirect,
 			}
