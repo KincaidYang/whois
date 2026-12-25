@@ -332,6 +332,9 @@ func TestProxyClientTLSHandshakeTimeout(t *testing.T) {
 	if !ok {
 		t.Fatalf("proxyClient.Transport is %T, want *http.Transport", proxyClient.Transport)
 	}
+	if tr.MaxResponseHeaderBytes != config.MaxResponseHeaderBytes {
+		t.Errorf("proxy transport MaxResponseHeaderBytes = %d, want %d", tr.MaxResponseHeaderBytes, config.MaxResponseHeaderBytes)
+	}
 	if tr.TLSHandshakeTimeout != config.TLSHandshakeTimeout {
 		t.Errorf("TLSHandshakeTimeout = %v, want %v", tr.TLSHandshakeTimeout, config.TLSHandshakeTimeout)
 	}

@@ -80,6 +80,8 @@ var (
 			IdleConnTimeout:     90 * time.Second,
 			Protocols:           httpProtocols(),
 			HTTP2:               http2Config(),
+
+			MaxResponseHeaderBytes: MaxResponseHeaderBytes,
 		},
 		CheckRedirect: netguard.CheckRedirect,
 	}
@@ -560,6 +562,11 @@ func httpProtocols() *http.Protocols {
 	p.SetHTTP2(true)
 	return p
 }
+
+// MaxResponseHeaderBytes caps the header block of an upstream HTTP response.
+// Go's default is 10 MiB, far more than the cap on the body; registries send
+// about 1 KiB.
+const MaxResponseHeaderBytes = 64 << 10 // 64 KiB
 
 // http2Config turns on HTTP/2 health checks, which are off by default. All
 // queries to a registry share one HTTP/2 connection, and a request timing out
