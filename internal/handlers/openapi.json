@@ -379,7 +379,7 @@
       "post": {
         "operationId": "batchQuery",
         "summary": "Query multiple domains, IPs/CIDR prefixes, or ASNs in one request",
-        "description": "Answers each query independently and always returns 200 with per-item statuses: successful items carry the regular response object in `data`, failed items an RFC 9457 problem object in `error`. Disabled by default; the operator enables it with `batch.enabled`, and the number of queries per request is capped by `batch.maxItems` (default 10). When the API key has a per-key rate limit, a batch of N queries costs N tokens — the same as N single queries.",
+        "description": "Answers each query independently and always returns 200 with per-item statuses: successful items carry the regular response object in `data`, failed items an RFC 9457 problem object in `error`. Disabled by default; the operator enables it with `batch.enabled`, and the number of queries per request is capped by `batch.maxItems` (default 10). When the API key has a per-key rate limit, a batch of N queries costs N tokens — the same as N single queries. The results of one batch are capped at 4 MiB together; an item that no longer fits reports an error.",
         "requestBody": {
           "required": true,
           "content": {
@@ -513,6 +513,16 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "503": {
+            "description": "Too many metrics requests at once; retry shortly (plain text).",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }
@@ -551,7 +561,7 @@
       "post": {
         "operationId": "mcp",
         "summary": "MCP Streamable HTTP endpoint",
-        "description": "Model Context Protocol endpoint exposing the `whois_lookup` tool for AI assistants. The message format is defined by the MCP specification, not this document.",
+        "description": "Model Context Protocol endpoint exposing the `whois_lookup` tool for AI assistants. The message format is defined by the MCP specification, not this document. JSON-RPC batches, which only MCP protocol 2025-03-26 has, may carry at most `batch.maxItems` messages and queries, and more than one `tools/call` only when `batch.enabled` is set; each `tools/call` costs one token of a per-key rate limit.",
         "externalDocs": {
           "description": "Model Context Protocol",
           "url": "https://modelcontextprotocol.io"
@@ -560,8 +570,36 @@
           "200": {
             "description": "MCP protocol response."
           },
+          "400": {
+            "description": "The request is not valid MCP (plain text), or a JSON-RPC batch is malformed or over `batch.maxItems` (problem type `bad-request`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "A JSON-RPC batch with more than one `tools/call` while batch queries are disabled on this instance (problem type `batch-disabled`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
           }
         }
       }
