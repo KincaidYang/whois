@@ -86,8 +86,15 @@ consequence this section misses.
   mode of common proxy tools resolves every name into it. The local-use NAT64
   prefix `64:ff9b:1::/48` is not refused either.
 - For queries sent through `proxy.server`, the proxy resolves the name, so the
-  service can only check literal addresses in redirects.
+  service can only check redirects for literal addresses and local names.
 - `/mcp` accepts any `Host` header unless `mcp.localhostProtection` is set (see
   [docs/mcp.md](docs/mcp.md)).
+- Every response allows cross-origin reads (`Access-Control-Allow-Origin: *`),
+  so any web page open in a browser that can reach an instance without
+  `auth.keys` can query it, on `localhost` too. It gets public registration data
+  and what `/info` and `/metrics` show. Set `auth.keys` where that matters.
+- Raw WHOIS text (`?raw`, and `rawText` for a TLD without a parser) is passed on
+  unchanged. Some registries print the address that queried them, which is the
+  instance's own outbound address.
 - Registries that only offer outdated TLS settings or serve a wrong certificate
   cannot be queried. The checks are not relaxed for them.

@@ -5,14 +5,18 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/KincaidYang/whois/internal/config"
+	"github.com/KincaidYang/whois/internal/handlers"
+	"github.com/prometheus/client_golang/prometheus"
 )
 
-// mcpBatch builds a JSON-RPC batch of n whois_lookup calls. The queries are
+// mcpBatchBody builds a JSON-RPC batch of n whois_lookup calls. The queries are
 // invalid on purpose so the calls answer without any network access.
-func mcpBatch(n int) string {
+func mcpBatchBody(n int) string {
 	msgs := make([]string, n)
 	for i := range msgs {
 		msgs[i] = `{"jsonrpc":"2.0","id":` + strconv.Itoa(i+1) +
@@ -60,9 +64,10 @@ func TestDebugVarsNotServed(t *testing.T) {
 // TestMCPBatchChargesPerToolCall verifies a JSON-RPC batch costs one token per
 // tools/call, so it cannot run more lookups than the key's budget allows.
 func TestMCPBatchChargesPerToolCall(t *testing.T) {
+	withTestBatch(t, true, 10)
 	withTestAuthClients(t, []config.AuthClient{limitedClient("mcp-key", "mcp", 3)})
 
-	w := mcpRequest("mcp-key", mcpBatch(3))
+	w := mcpRequest("mcp-key", mcpBatchBody(3))
 	if w.Code != http.StatusOK {
 		t.Fatalf("batch within budget: expected 200, got %d: %s", w.Code, w.Body.String())
 	}
@@ -77,9 +82,10 @@ func TestMCPBatchChargesPerToolCall(t *testing.T) {
 // TestMCPBatchOverBudget verifies a batch larger than the key's whole budget
 // is rejected without running and without spending the rest of the budget.
 func TestMCPBatchOverBudget(t *testing.T) {
+	withTestBatch(t, true, 10)
 	withTestAuthClients(t, []config.AuthClient{limitedClient("mcp-key", "mcp", 2)})
 
-	w := mcpRequest("mcp-key", mcpBatch(5))
+	w := mcpRequest("mcp-key", mcpBatchBody(5))
 	if w.Code != http.StatusTooManyRequests {
 		t.Fatalf("over-budget batch: expected 429, got %d: %s", w.Code, w.Body.String())
 	}
@@ -95,12 +101,13 @@ func TestMCPBatchOverBudget(t *testing.T) {
 // TestMCPBatchExhaustedBudget verifies a batch that fits the budget but not
 // the tokens left answers 429 with Retry-After.
 func TestMCPBatchExhaustedBudget(t *testing.T) {
+	withTestBatch(t, true, 10)
 	withTestAuthClients(t, []config.AuthClient{limitedClient("mcp-key", "mcp", 3)})
 
 	if !infoAllowed(t, "mcp-key") {
 		t.Fatal("first request rejected")
 	}
-	w := mcpRequest("mcp-key", mcpBatch(3))
+	w := mcpRequest("mcp-key", mcpBatchBody(3))
 	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" {
 		t.Fatalf("expected 429 with Retry-After, got %d (Retry-After %q): %s", w.Code, w.Header().Get("Retry-After"), w.Body.String())
 	}
@@ -121,7 +128,7 @@ func TestMCPBatchNonCallsFree(t *testing.T) {
 }
 
 // TestMCPOversizedBodyWithLimitedKey verifies the body cap still answers 413
-// when chargeMCPBatch reads the body first.
+// when limitMCPBatch reads the body first.
 func TestMCPOversizedBodyWithLimitedKey(t *testing.T) {
 	withTestAuthClients(t, []config.AuthClient{limitedClient("mcp-key", "mcp", 5)})
 
@@ -136,6 +143,7 @@ func TestMCPOversizedBodyWithLimitedKey(t *testing.T) {
 // version that forbids batching or one the SDK does not support, which it
 // rejects whole.
 func TestMCPBatchChargeFollowsProtocolVersion(t *testing.T) {
+	withTestBatch(t, true, 10)
 	cases := []struct {
 		version  string
 		wantCode int
@@ -149,7 +157,7 @@ func TestMCPBatchChargeFollowsProtocolVersion(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.version, func(t *testing.T) {
 			withTestAuthClients(t, []config.AuthClient{limitedClient("mcp-key", "mcp", 3)})
-			if w := mcpRequestVersion("mcp-key", mcpBatch(3), c.version); w.Code != c.wantCode {
+			if w := mcpRequestVersion("mcp-key", mcpBatchBody(3), c.version); w.Code != c.wantCode {
 				t.Fatalf("expected %d, got %d: %s", c.wantCode, w.Code, w.Body.String())
 			}
 			// Charged: 3 tokens gone. Not charged: only the request's own.
@@ -164,6 +172,7 @@ func TestMCPBatchChargeFollowsProtocolVersion(t *testing.T) {
 // SDK rejects whole — here tools/call objects missing the JSON-RPC fields —
 // costs only the request's own token.
 func TestMCPBatchRejectedBySDKNotCharged(t *testing.T) {
+	withTestBatch(t, true, 10)
 	withTestAuthClients(t, []config.AuthClient{limitedClient("mcp-key", "mcp", 3)})
 
 	body := `[{"method":"tools/call"},{"method":"tools/call"},{"method":"tools/call"}]`
@@ -177,28 +186,173 @@ func TestMCPBatchRejectedBySDKNotCharged(t *testing.T) {
 	}
 }
 
-func TestCountBatchToolCalls(t *testing.T) {
+func TestInspectMCPBatch(t *testing.T) {
+	withTestBatch(t, true, 10)
+	const batchCall = `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"whois_batch_lookup","arguments":{"queries":["a.com","b.com","c.com"]}}}`
 	cases := []struct {
 		body string
-		want int
+		want mcpBatch
 	}{
-		{`{"jsonrpc":"2.0","id":1,"method":"tools/call"}`, 0},
-		{"  \n\t" + mcpBatch(4), 4},
-		{`[{"jsonrpc":"2.0","id":1,"method":"tools/call"},{"jsonrpc":"2.0","id":2,"method":"tools/list"},{"jsonrpc":"2.0","method":"notifications/initialized"}]`, 1},
+		{`{"jsonrpc":"2.0","id":1,"method":"tools/call"}`, mcpBatch{}},
+		{"  \n\t" + mcpBatchBody(4), mcpBatch{4, 4, 4}},
+		{`[{"jsonrpc":"2.0","id":1,"method":"tools/call"},{"jsonrpc":"2.0","id":2,"method":"tools/list"},{"jsonrpc":"2.0","method":"notifications/initialized"}]`, mcpBatch{3, 1, 1}},
+		{`[` + batchCall + `,{"jsonrpc":"2.0","id":1,"method":"tools/call"}]`, mcpBatch{2, 2, 4}},
 		// A notification is not a call, even with method tools/call.
-		{`[{"jsonrpc":"2.0","method":"tools/call"},{"jsonrpc":"2.0","id":1,"method":"tools/call"}]`, 1},
+		{`[{"jsonrpc":"2.0","method":"tools/call"},{"jsonrpc":"2.0","id":1,"method":"tools/call"}]`, mcpBatch{2, 1, 1}},
 		// One undecodable message makes the SDK reject the whole batch.
-		{`[{"jsonrpc":"2.0","id":1,"method":"tools/call"},{"method":"tools/call"}]`, 0},
-		{`[{"jsonrpc":"2.0","id":1,"method":"tools/call"},42]`, 0},
-		{`[{"method":"tools/call"},`, 0},
-		{`[]`, 0},
-		{``, 0},
+		{`[{"jsonrpc":"2.0","id":1,"method":"tools/call"},{"method":"tools/call"}]`, mcpBatch{}},
+		{`[{"jsonrpc":"2.0","id":1,"method":"tools/call"},42]`, mcpBatch{}},
+		{`[]`, mcpBatch{}},
+		{``, mcpBatch{}},
 	}
 	for _, c := range cases {
-		if got := countBatchToolCalls([]byte(c.body)); got != c.want {
-			t.Errorf("countBatchToolCalls(%q) = %d, want %d", c.body, got, c.want)
+		if got, err := inspectMCPBatch([]byte(c.body)); err != nil || got != c.want {
+			t.Errorf("inspectMCPBatch(%q) = %+v, %v, want %+v", c.body, got, err, c.want)
 		}
 	}
+	for _, body := range []string{`[{"method":"tools/call"},`, mcpBatchBody(2) + "x"} {
+		if _, err := inspectMCPBatch([]byte(body)); err == nil {
+			t.Errorf("inspectMCPBatch(%q): expected an error", body)
+		}
+	}
+}
+
+// TestMCPBatchLimits verifies a JSON-RPC batch is held to batch.enabled and
+// batch.maxItems with no API key involved, and that one the limits can't be
+// checked on does not run.
+func TestMCPBatchLimits(t *testing.T) {
+	listing := func(n int) string {
+		return "[" + strings.TrimSuffix(strings.Repeat(`{"jsonrpc":"2.0","id":1,"method":"ping"},`, n), ",") + "]"
+	}
+	bulk := func(queries int) string {
+		return `[{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"whois_batch_lookup","arguments":{"queries":[` +
+			strings.TrimSuffix(strings.Repeat(`"!!bad",`, queries), ",") + `]}}},` + strings.TrimPrefix(mcpBatchBody(1), "[")
+	}
+	cases := []struct {
+		name    string
+		enabled bool
+		body    string
+		want    int
+		detail  string
+	}{
+		{"one call, batches off", false, mcpBatchBody(1), http.StatusOK, ""},
+		{"two calls, batches off", false, mcpBatchBody(2), http.StatusForbidden, "batch-disabled"},
+		{"at the limit", true, mcpBatchBody(3), http.StatusOK, ""},
+		{"over the limit", true, mcpBatchBody(4), http.StatusBadRequest, "is 3."},
+		{"over the limit without calls", false, listing(4), http.StatusBadRequest, "is 3."},
+		{"nested batch at the limit", true, bulk(2), http.StatusOK, ""},
+		{"nested batch over the limit", true, bulk(3), http.StatusBadRequest, "is 3."},
+		{"trailing data", true, mcpBatchBody(2) + "x", http.StatusBadRequest, "Invalid JSON-RPC batch"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			withTestBatch(t, c.enabled, 3)
+			w := mcpRequest("", c.body)
+			if w.Code != c.want || !strings.Contains(w.Body.String(), c.detail) {
+				t.Errorf("got %d %s, want %d with %q", w.Code, w.Body.String(), c.want, c.detail)
+			}
+		})
+	}
+}
+
+// blockingWriter holds up the response until released, like a client that
+// stops reading.
+type blockingWriter struct {
+	*httptest.ResponseRecorder
+	writing, release chan struct{}
+	once             sync.Once
+}
+
+func (w *blockingWriter) Write(b []byte) (int, error) {
+	w.once.Do(func() { close(w.writing) })
+	<-w.release
+	return w.ResponseRecorder.Write(b)
+}
+
+// TestMCPHoldsSlotWhileWriting verifies an /mcp exchange occupies one
+// concurrency slot until its response is out, whatever it asks for.
+func TestMCPHoldsSlotWhileWriting(t *testing.T) {
+	h := newTestMux()
+	w := &blockingWriter{ResponseRecorder: httptest.NewRecorder(), writing: make(chan struct{}), release: make(chan struct{})}
+	req := httptest.NewRequest("POST", "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	done := make(chan struct{})
+	go func() { defer close(done); h.ServeHTTP(w, req) }()
+
+	<-w.writing
+	if n := len(config.ConcurrencyLimiter); n != 1 {
+		t.Errorf("slots taken while writing = %d, want 1", n)
+	}
+	close(w.release)
+	<-done
+	if n := len(config.ConcurrencyLimiter); n != 0 {
+		t.Errorf("slots taken afterwards = %d, want 0", n)
+	}
+}
+
+// TestCacheOnlyPlacesAreBounded verifies that with every concurrency slot
+// taken, cached answers go on only while there is a place for them.
+func TestCacheOnlyPlacesAreBounded(t *testing.T) {
+	fill := func(ch chan struct{}) (drain func()) {
+		n := cap(ch)
+		for range n {
+			ch <- struct{}{}
+		}
+		return func() {
+			for range n {
+				<-ch
+			}
+		}
+	}
+	key := handlers.CacheKeyPrefix + "cached-only.com"
+	if err := config.CacheManager.Set(t.Context(), key, `{"ldhName":"cached-only.com"}`, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	get := func() int {
+		w := httptest.NewRecorder()
+		newTestMux().ServeHTTP(w, httptest.NewRequest("GET", "/cached-only.com", nil))
+		return w.Code
+	}
+	list := func() int { return mcpRequest("", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`).Code }
+
+	defer fill(config.ConcurrencyLimiter)()
+	if g, l := get(), list(); g != http.StatusOK || l != http.StatusOK {
+		t.Errorf("places free: got %d and %d, want 200", g, l)
+	}
+	drain := fill(config.CacheOnlyLimiter)
+	if g, l := get(), list(); g != http.StatusTooManyRequests || l != http.StatusTooManyRequests {
+		t.Errorf("no place free: got %d and %d, want 429", g, l)
+	}
+	drain()
+	if g := get(); g != http.StatusOK {
+		t.Errorf("places free again: got %d, want 200", g)
+	}
+}
+
+// TestMetricsRequestsBounded verifies /metrics refuses requests past
+// maxMetricsRequests instead of gathering for all of them.
+func TestMetricsRequestsBounded(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	reg := prometheus.NewRegistry()
+	reg.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{Name: "blocking"}, func() float64 {
+		started <- struct{}{}
+		<-release
+		return 0
+	}))
+	h := metricsHandler(reg)
+	var wg sync.WaitGroup
+	for range maxMetricsRequests {
+		wg.Go(func() { h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/metrics", nil)) })
+		<-started
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/metrics", nil))
+	if w.Code != http.StatusServiceUnavailable {
+		t.Errorf("got %d, want 503", w.Code)
+	}
+	close(release)
+	wg.Wait()
 }
 
 // TestNewServerUsesOwnMux verifies the production server serves the routes

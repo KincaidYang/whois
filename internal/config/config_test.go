@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"go.yaml.in/yaml/v4"
 	"golang.org/x/time/rate"
 )
 
@@ -105,7 +106,7 @@ auth:
 
 func TestParseConfigAuthKeyObjectUnknownField(t *testing.T) {
 	_, err := parseConfig([]byte("auth:\n  keys:\n    - key: \"k\"\n      limit: 5\n"), ".yaml")
-	if err == nil || !strings.Contains(err.Error(), `unknown field "limit"`) {
+	if err == nil || !strings.Contains(err.Error(), "auth.keys[0] has an unknown field") {
 		t.Errorf("expected unknown-field error, got %v", err)
 	}
 }
@@ -869,5 +870,68 @@ func TestChargeBatchTooLarge(t *testing.T) {
 	var unlimited *AuthClient
 	if retryAfter, tooLarge := unlimited.ChargeBatch(now, 50); tooLarge || retryAfter != 0 {
 		t.Error("no client: want no charge")
+	}
+}
+
+// TestConfigErrorsKeepSecretsOut verifies a misplaced key or a malformed proxy
+// URL is refused without quoting it: these errors go to the startup log.
+func TestConfigErrorsKeepSecretsOut(t *testing.T) {
+	const secret = "s3cr3tvalue"
+	for name, tc := range map[string]struct{ data, ext string }{
+		"key as field name":      {"auth:\n  keys:\n    - s3cr3tvalue: x\n", ".yaml"},
+		"key under auth":         {"auth:\n  s3cr3tvalue: x\n", ".yaml"},
+		"keys as a string":       {"auth:\n  keys: s3cr3tvalue\n", ".yaml"},
+		"auth as a string":       {"auth: s3cr3tvalue\n", ".yaml"},
+		"key as rateLimit":       {"auth:\n  keys:\n    - {key: a, rateLimit: s3cr3tvalue}\n", ".yaml"},
+		"key as a list":          {"auth:\n  keys:\n    - [s3cr3tvalue]\n", ".yaml"},
+		"key holding a list":     {"auth:\n  keys:\n    - key: [s3cr3tvalue]\n", ".yaml"},
+		"json field name":        {`{"auth": {"keys": [{"s3cr3tvalue": 1}]}}`, ".json"},
+		"json, other case":       {`{"Auth": {"Keys": [{"s3cr3tvalue": 1}]}}`, ".json"},
+		"json key under auth":    {`{"auth": {"s3cr3tvalue": 1}}`, ".json"},
+		"json key as rate limit": {`{"auth": {"keys": [{"key": "a", "rateLimit": "s3cr3tvalue"}]}}`, ".json"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := parseConfig([]byte(tc.data), tc.ext)
+			if err == nil {
+				t.Fatal("expected an error")
+			}
+			// The YAML decoder cuts a quoted value short, so look for its start.
+			if strings.Contains(err.Error(), secret[:5]) {
+				t.Errorf("error quotes the secret: %v", err)
+			}
+			if !strings.Contains(err.Error(), "auth") {
+				t.Errorf("error does not say where the problem is: %v", err)
+			}
+		})
+	}
+
+	var spec AuthKeySpec
+	if err := yaml.Unmarshal([]byte("s3cr3tvalue: x"), &spec); err == nil || strings.Contains(err.Error(), secret[:5]) {
+		t.Errorf("AuthKeySpec: got %v, want an error without the field name", err)
+	}
+
+	for _, proxy := range []string{
+		"http://user:s3cr3tvalue#x@proxy.example:8080",
+		"http://user:s3cr3tvalue/x@proxy.example:8080",
+		"http://user:s3cr3tvalue?x@proxy.example:8080",
+		"s3cr3tvalue:x@proxy.example:8080",
+	} {
+		if err := validateProxyURL(proxy); err == nil || strings.Contains(err.Error(), secret[:5]) {
+			t.Errorf("%s: got %v, want an error without the credentials", proxy, err)
+		}
+	}
+}
+
+// TestParseConfigAuthKeyForms verifies the shape check lets through what the
+// decoder accepts.
+func TestParseConfigAuthKeyForms(t *testing.T) {
+	for _, tc := range []struct{ data, ext string }{
+		{"auth:\n  keys: [12345678, abc, {key: k, name: n, rateLimit: 5}, {key: k2, rateLimit: null}]\n", ".yaml"},
+		{`{"auth": {"keys": ["12345678", "abc", {"key": "k", "name": "n", "rateLimit": 5}, {"KEY": "k2"}]}}`, ".json"},
+		{"auth:\n", ".yaml"},
+	} {
+		if _, err := parseConfig([]byte(tc.data), tc.ext); err != nil {
+			t.Errorf("%s: %v", tc.data, err)
+		}
 	}
 }

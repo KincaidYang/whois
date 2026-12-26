@@ -65,7 +65,7 @@ func recordUpstreamError(ctx context.Context, protocol, tld, server string, err 
 		level = slog.LevelDebug
 	}
 	slog.Log(ctx, level, "upstream query failed",
-		"protocol", protocol, "tld", tld, "server", serverHost(server), "reason", reason, "err", err)
+		"protocol", protocol, "tld", tld, "server", serverHost(server), "reason", reason, "err", utils.LoggedError(err))
 }
 
 // serverHost reduces an RDAP base URL to its host; a WHOIS server, which is

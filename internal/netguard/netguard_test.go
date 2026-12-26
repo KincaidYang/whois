@@ -150,3 +150,26 @@ func TestCheckRedirect(t *testing.T) {
 		t.Errorf("redirect to loopback with the test allowance = %v, want nil", err)
 	}
 }
+
+func TestCheckHost(t *testing.T) {
+	refused := []string{
+		"127.0.0.1", "127.0.0.1.", "2130706433", "0x7f000001", "0x7f.1", "0177.0.0.1", "127.1", "10.1", "0xa9.0xfe.0xa9fe",
+		"１２７.0.0.1", "::1", "fe80::1%eth0", "169.254.169.254",
+		"localhost", "LOCALHOST.", "foo.localhost", "redis", "nas.local", "metadata.google.internal", "",
+		"1.2.3.4.5", "256.1.1.1", "1.2.3.256", "4294967296", "example.0x", "example.08", // numbers, but no address
+	}
+	for _, host := range refused {
+		if err := checkHost(host); !errors.Is(err, ErrBlockedAddress) {
+			t.Errorf("checkHost(%q) = %v, want ErrBlockedAddress", host, err)
+		}
+	}
+	allowed := []string{
+		"rdap.example.com", "rdap.example.com.", "1.1.1.1", "16843009", "2606:4700:4700::1111",
+		"198.18.0.5", "rdap.nic.xn--fiqs8s", "127.0.0.1.example.com", "local.example", "bücher.example",
+	}
+	for _, host := range allowed {
+		if err := checkHost(host); err != nil {
+			t.Errorf("checkHost(%q) = %v, want nil", host, err)
+		}
+	}
+}

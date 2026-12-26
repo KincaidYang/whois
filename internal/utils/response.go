@@ -132,7 +132,7 @@ func HandleQueryError(ctx context.Context, w http.ResponseWriter, err error) {
 	case errors.Is(err, ErrTooManyRequests):
 		WriteRateLimited(w)
 	case errors.Is(err, ErrUpstreamBusy):
-		slog.WarnContext(ctx, "upstream limit reached", "err", err)
+		slog.WarnContext(ctx, "upstream limit reached", "err", LoggedError(err))
 		writeProblem(w, http.StatusTooManyRequests, "rate-limited",
 			"Too many concurrent upstream queries",
 			"The instance's upstream query budget stayed full until this request's deadline. Retry later.")
@@ -141,9 +141,9 @@ func HandleQueryError(ctx context.Context, w http.ResponseWriter, err error) {
 		// (client disconnect, request timeout), not an upstream failure;
 		// log it below error level so disconnects don't page anyone.
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			slog.WarnContext(ctx, "query aborted", "err", err)
+			slog.WarnContext(ctx, "query aborted", "err", LoggedError(err))
 		} else {
-			slog.ErrorContext(ctx, "query failed", "err", err)
+			slog.ErrorContext(ctx, "query failed", "err", LoggedError(err))
 		}
 		writeProblem(w, http.StatusInternalServerError, "query-failed",
 			"Query failed", "Please try again later.")

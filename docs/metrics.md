@@ -44,7 +44,8 @@ queries, whose statuses are inside the returned payload.
 
 Requests turned away by the concurrency limiter are counted with
 `status_code="429"` and no latency observation. Single queries the cache can
-answer are not turned away.
+answer are only turned away when as many others are being answered that way
+already.
 
 ### `whois_http_request_duration_seconds{type}`
 

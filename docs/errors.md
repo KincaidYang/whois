@@ -37,7 +37,8 @@ results are negatively cached like not-found.
 **Status: 400.** The input is not a valid domain, IP address, or ASN — or a
 query parameter combination is unsupported (e.g. `?raw=1` on an IP/ASN query,
 which has no raw WHOIS form). A `POST /batch` body that is malformed, empty or
-over `batch.maxItems` gets the same answer.
+over `batch.maxItems` gets the same answer, and so does a JSON-RPC batch on
+`/mcp`.
 
 A method the endpoint does not support is answered with this type too, but with
 **status 405**, the title "Method not allowed" and an `Allow` header.
@@ -61,7 +62,8 @@ upstream registries.
 
 **Status: 403.** The `POST /batch` endpoint (or the MCP batch tool) was used
 on an instance that has not enabled batch queries. The operator can turn them
-on with `batch.enabled` in the configuration.
+on with `batch.enabled` in the configuration. A JSON-RPC batch on `/mcp` with
+more than one `tools/call` gets the same answer.
 
 ## rate-limited
 
@@ -71,7 +73,8 @@ concurrent upstream queries (`server.upstreamLimit`; the request waited for a
 free slot until its own deadline), or the API key's per-key rate limit
 (`rateLimit` on the key's `auth.keys` entry, requests per minute). A single
 query that reaches the concurrent-request limit is still answered if the
-result is cached; only one that needs the registry is rejected. Per-key
+result is cached, unless as many others are being answered that way already;
+one that needs the registry is rejected. Per-key
 rejections carry a `Retry-After` response header with the number of seconds
 until the next request is allowed; the two concurrency rejections do not, and
 a short delay before retrying is enough. A batch larger than the key's whole

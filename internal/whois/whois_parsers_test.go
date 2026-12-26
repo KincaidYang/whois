@@ -228,6 +228,26 @@ func TestParseWhoisResponseHK(t *testing.T) {
 	}
 }
 
+// TestParseWhoisResponseHK_DNSSEC covers the layout HKIRC uses now, with the
+// value on the line after the label.
+func TestParseWhoisResponseHK_DNSSEC(t *testing.T) {
+	for dnssec, want := range map[string]*model.SecureDNS{
+		"DNSSEC:\r\n  signedDelegation  \r\n": {DelegationSigned: true},
+		"DNSSEC:\n  unsigned  \n":             {},
+		"DNSSEC: signedDelegation\n":          {DelegationSigned: true},
+		"DNSSEC:\n":                           nil, // no value: left out, not read from the next field
+	} {
+		info, err := ParseWhoisResponseHK("Domain Name Commencement Date: 01-03-2010\nExpiry Date:  01-03-2030 \n"+
+			"Domain Status: Active \n\n"+dnssec+"\nRegistrar Name: Example HK Registrar\n", "example.hk")
+		if err != nil {
+			t.Fatalf("%q: %v", dnssec, err)
+		}
+		if !reflect.DeepEqual(info.SecureDNS, want) {
+			t.Errorf("%q: SecureDNS = %+v, want %+v", dnssec, info.SecureDNS, want)
+		}
+	}
+}
+
 func TestParseWhoisResponseHK_NotFound(t *testing.T) {
 	response := "The domain has not been registered.\n" // live whois.hkirc.hk
 	_, err := ParseWhoisResponseHK(response, "notfound.hk")
@@ -988,5 +1008,80 @@ func TestParseWhoisResponseCNThrottled(t *testing.T) {
 	record := "Domain Name: example.cn\nRegistrant: Queried interval is too short.\nSponsoring Registrar: Example\nRegistration Time: 2003-03-17 12:20:05\nExpiration Time: 2027-03-17 12:48:36\n"
 	if info, err := ParseWhoisResponseCN(record, "example.cn"); err != nil || info.Registrar != "Example" {
 		t.Errorf("record: got %+v, %v", info, err)
+	}
+}
+
+// TestParsersIgnoreEmbeddedLabels verifies text inside a value, which the
+// registrant may have chosen, is neither read as a field nor as a not-found
+// message.
+func TestParsersIgnoreEmbeddedLabels(t *testing.T) {
+	cn, err := ParseWhoisResponseCN(`Domain Name: example.cn
+Registrant: x Sponsoring Registrar: Evil Registration Time: 1999-01-01 00:00:00 Name Server: evil.example DNSSEC: signedDelegation Domain Status: evil
+Sponsoring Registrar: Real
+Name Server: ns1.example.cn
+Registration Time: 2020-01-01 08:00:00
+Expiration Time: 2030-01-01 08:00:00
+DNSSEC: unsigned
+`, "example.cn")
+	if err != nil || cn.Registrar != "Real" || cn.RegistrationDate != "2020-01-01T00:00:00Z" ||
+		!reflect.DeepEqual(cn.Nameservers, []string{"ns1.example.cn"}) || len(cn.Status) != 0 || cn.SecureDNS.DelegationSigned {
+		t.Errorf("cn: %+v, %v", cn, err)
+	}
+
+	// JPRS wraps an address over indented lines.
+	jp, err := ParseWhoisResponseJP(`[Domain Name]                   EXAMPLE.JP
+[Registrant]                    A [Name Server] evil.example
+[Postal Address]                Tokyo
+                                [Name Server] evil.example
+                                [Signing Key] 1 8 2 (AA)
+                                [状態] Evil
+[Name Server]                   ns1.example.jp
+[Signing Key]                   
+[登録年月日]                    2005/05/30
+[有効期限]                      2027/05/31
+[状態]                          Active
+[最終更新]                      2026/06/01 01:05:03 (JST)
+`, "example.jp")
+	if err != nil || !reflect.DeepEqual(jp.Nameservers, []string{"ns1.example.jp"}) ||
+		!reflect.DeepEqual(jp.Status, []string{"Active"}) || jp.SecureDNS.DelegationSigned {
+		t.Errorf("jp: %+v, %v", jp, err)
+	}
+
+	eu, err := ParseWhoisResponseEU("Domain: example.eu\n\nTechnical:\n        Organisation: Status: AVAILABLE\n        Status: AVAILABLE\n\nRegistrar:\n        Name: Real\n\n", "example.eu")
+	if err != nil || eu.Registrar != "Real" {
+		t.Errorf("eu: %+v, %v", eu, err)
+	}
+
+	// A record that can't be read is not a 404 because of the registrant's name.
+	for name, parse := range map[string]func(string, string) (model.DomainInfo, error){
+		"No matching record.": ParseWhoisResponseCN, "The domain has not been registered.": ParseWhoisResponseHK,
+		"No entries found": ParseWhoisResponseRU, "No match for x": ParseWhoisResponseMO, "No match!!": ParseWhoisResponseJP,
+		"The queried object does not exist": ParseWhoisResponseLA,
+	} {
+		if _, err := parse("Registrant: "+name+"\n   "+name+"\n", "example.tld"); !errors.Is(err, ErrUnrecognizedResponse) {
+			t.Errorf("%q inside a value: got %v, want ErrUnrecognizedResponse", name, err)
+		}
+	}
+}
+
+// TestParseWhoisResponseJP_OtherDomain verifies a record for another name is
+// refused, and one spelling the name in Unicode is not.
+func TestParseWhoisResponseJP_OtherDomain(t *testing.T) {
+	record := func(name string) string {
+		return "[Domain Name]                   " + name + "\n[最終更新]                      2026/06/01 01:05:03 (JST)\n"
+	}
+	if _, err := ParseWhoisResponseJP(record("OTHER.JP"), "example.jp"); !errors.Is(err, ErrUnrecognizedResponse) {
+		t.Errorf("got %v, want ErrUnrecognizedResponse", err)
+	}
+	info, err := ParseWhoisResponseJP(record("日本語.JP"), "xn--wgv71a119e.jp")
+	if err != nil || info.LdhName != "xn--wgv71a119e.jp" {
+		t.Errorf("got %+v, %v", info, err)
+	}
+}
+
+func TestParseWhoisResponseRU_StatusSeparators(t *testing.T) {
+	info, err := ParseWhoisResponseRU("registrar: R\ncreated:   2020-01-01T00:00:00Z\npaid-till: 2030-01-01T00:00:00Z\nstate:     A,, ,B"+strings.Repeat(",", 1000)+"\n", "example.ru")
+	if err != nil || !reflect.DeepEqual(info.Status, []string{"A", "B"}) {
+		t.Errorf("got %+v, %v", info.Status, err)
 	}
 }

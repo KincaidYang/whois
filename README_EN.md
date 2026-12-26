@@ -327,7 +327,7 @@ The response is always 200 with per-item statuses: successful items carry the re
 }
 ```
 
-With per-key rate limits configured, a batch of N queries is charged as N requests, so batching cannot bypass the limit. Duplicate queries within a batch collapse into a single upstream request.
+With per-key rate limits configured, a batch of N queries is charged as N requests, so batching cannot bypass the limit. Duplicate queries within a batch collapse into a single upstream request. The results of one batch are capped at 4 MiB together; an item that no longer fits reports an error and can be queried on its own.
 
 #### Request Tracing
 

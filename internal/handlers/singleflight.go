@@ -66,16 +66,12 @@ var (
 	flights   = make(map[string]*flight)
 )
 
-type noUpstreamKey struct{}
-
-// WithoutUpstream returns a context under which the query handlers answer from
-// the cache or not at all: whatever would need an upstream query is refused
-// with 429. Requests that find every concurrency slot taken run this way, so
-// slow registries filling the slots don't also block cached answers, which
-// cost next to nothing.
-func WithoutUpstream(ctx context.Context) context.Context {
-	return context.WithValue(ctx, noUpstreamKey{}, true)
-}
+// maxResultBytes caps one encoded result. JSON escaping can make a reply of
+// the size the query packages accept (256 KiB) about six times larger, and the
+// result is then copied for every request it answers. Real results are a few
+// KiB. A larger one fails the query and is not cached; cutting it short would
+// pass off a part as the whole record.
+const maxResultBytes = 512 << 10 // 512 KiB
 
 // refreshFlightPrefix separates the flights of ?refresh queries from those of
 // regular ones. A refresh query asked for a forced upstream fetch, so joining
@@ -107,7 +103,7 @@ const refreshFlightPrefix = "refresh\x00"
 // lifetime, so draining on shutdown waits for detached flights (and their
 // cache writes), not just for their former callers.
 func dedupedQuery(ctx context.Context, key string, refresh bool, fn func(context.Context) (queryOutcome, error)) (queryOutcome, error) {
-	if ctx.Value(noUpstreamKey{}) != nil {
+	if ctx.Value(admissionKey{}) == admittedCacheOnly {
 		slog.WarnContext(ctx, "rate limit reached", "key", key)
 		return queryOutcome{}, utils.ErrTooManyRequests
 	}
@@ -260,7 +256,7 @@ func (f *flight) run(ctx context.Context, cacheKey, fkey string, fn func(context
 	f.publish(fkey, outcome, err)
 }
 
-// callQuery runs fn and turns a panic in it into an error. The flight runs in
+// callQuery runs fn, refuses an oversized result and turns a panic in it into an error. The flight runs in
 // its own goroutine, outside the recovery net/http gives request handlers, so
 // a parser tripping over an unexpected registry reply would otherwise take the
 // whole process down instead of failing that one query.
@@ -271,7 +267,11 @@ func callQuery(ctx context.Context, key string, fn func(context.Context) (queryO
 			outcome, err = queryOutcome{}, fmt.Errorf("panic in upstream query: %v", p)
 		}
 	}()
-	return fn(ctx)
+	outcome, err = fn(ctx)
+	if err == nil && len(outcome.body) > maxResultBytes {
+		return queryOutcome{}, fmt.Errorf("result is too large: %d bytes, the limit is %d", len(outcome.body), maxResultBytes)
+	}
+	return outcome, err
 }
 
 // commitLocks serializes cache commits per key. A commit is the superseded
