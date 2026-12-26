@@ -55,6 +55,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is too short." now return 503 `upstream-rate-limited` instead of 500
   `query-failed`, and count as `rate_limited` instead of `bad_response` in
   `whois_upstream_errors_total`.
+- `.hk` and `.香港` results include `secureDNS` again. HKIRC now prints the
+  value on the line after `DNSSEC:`, where it was not found.
 - Running out of Redis connections under load no longer counts as a Redis
   failure, which sent every request to the in-memory cache for up to 30 seconds.
 

@@ -36,7 +36,8 @@ var (
 	reHKCreationDate = regexp.MustCompile(`(?m)^Domain Name Commencement Date: (.*)`)
 	reHKExpiryDate   = regexp.MustCompile(`(?m)^Expiry Date: (.*)`)
 	reHKNameServer   = regexp.MustCompile(`(?m)^Name Servers Information:\s*\n\n((?:.+\n)+)`)
-	reHKDNSSEC       = regexp.MustCompile(`(?m)^DNSSEC: (.*)`)
+	// HKIRC prints the value indented on the line after the label.
+	reHKDNSSEC       = regexp.MustCompile(`(?m)^DNSSEC:[ \t]*(?:\n[ \t]+)?(\S+)`)
 	reHKRegistrar    = regexp.MustCompile(`(?m)^Registrar Name: (.*)`)
 	reHKDomainStatus = regexp.MustCompile(`(?m)^Domain Status: (.*)`)
 

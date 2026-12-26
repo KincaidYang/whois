@@ -228,6 +228,26 @@ func TestParseWhoisResponseHK(t *testing.T) {
 	}
 }
 
+// TestParseWhoisResponseHK_DNSSEC covers the layout HKIRC uses now, with the
+// value on the line after the label.
+func TestParseWhoisResponseHK_DNSSEC(t *testing.T) {
+	for dnssec, want := range map[string]*model.SecureDNS{
+		"DNSSEC:\r\n  signedDelegation  \r\n": {DelegationSigned: true},
+		"DNSSEC:\n  unsigned  \n":             {},
+		"DNSSEC: signedDelegation\n":          {DelegationSigned: true},
+		"DNSSEC:\n":                           nil, // no value: left out, not read from the next field
+	} {
+		info, err := ParseWhoisResponseHK("Domain Name Commencement Date: 01-03-2010\nExpiry Date:  01-03-2030 \n"+
+			"Domain Status: Active \n\n"+dnssec+"\nRegistrar Name: Example HK Registrar\n", "example.hk")
+		if err != nil {
+			t.Fatalf("%q: %v", dnssec, err)
+		}
+		if !reflect.DeepEqual(info.SecureDNS, want) {
+			t.Errorf("%q: SecureDNS = %+v, want %+v", dnssec, info.SecureDNS, want)
+		}
+	}
+}
+
 func TestParseWhoisResponseHK_NotFound(t *testing.T) {
 	response := "The domain has not been registered.\n" // live whois.hkirc.hk
 	_, err := ParseWhoisResponseHK(response, "notfound.hk")
