@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/KincaidYang/whois/internal/config"
@@ -25,6 +26,12 @@ const batchConcurrency = 5
 // maxBatchBody bounds the /batch request body; batches are short lists of
 // domain names, IPs and ASNs, so anything bigger is a mistake or abuse.
 const maxBatchBody = 64 << 10 // 64 KiB
+
+// maxBatchResults caps the results of one batch taken together, in bytes. All
+// of them are in memory at once, and batch.maxItems has no upper limit. A
+// result that no longer fits is replaced by an error telling the client to ask
+// for it separately.
+const maxBatchResults = 4 << 20 // 4 MiB
 
 // ResponseCapture is a minimal http.ResponseWriter that buffers the response
 // instead of sending it, so an http handler can be reused as an in-process
@@ -141,6 +148,7 @@ func RunBatch(ctx context.Context, queries []string) []BatchItem {
 func runBatch(ctx context.Context, queries []string, sem chan struct{}) []BatchItem {
 	results := make([]BatchItem, len(queries))
 	var wg sync.WaitGroup
+	var size atomic.Int64
 	for i, query := range queries {
 		wg.Add(1)
 		go func(i int, query string) {
@@ -161,7 +169,12 @@ func runBatch(ctx context.Context, queries []string, sem chan struct{}) []BatchI
 				results[i] = batchDeadlineItem(query)
 				return
 			}
-			results[i] = runBatchItem(ctx, query)
+			item := runBatchItem(ctx, query)
+			if n := int64(len(item.Data)); size.Add(n) > maxBatchResults && n > 0 {
+				size.Add(-n)
+				item = batchErrorItem(query, "The batch response reached its size limit; query this one separately.")
+			}
+			results[i] = item
 		}(i, query)
 	}
 	wg.Wait()
@@ -171,8 +184,13 @@ func runBatch(ctx context.Context, queries []string, sem chan struct{}) []BatchI
 // batchDeadlineItem reports a query that never ran because the batch's
 // request deadline expired while it was queued behind slower items.
 func batchDeadlineItem(query string) BatchItem {
+	return batchErrorItem(query, "The batch deadline expired before this query started; retry it separately.")
+}
+
+// batchErrorItem reports a query whose result the batch could not include.
+func batchErrorItem(query, detail string) BatchItem {
 	rc := NewResponseCapture()
-	utils.HandleHTTPError(rc, utils.ErrorTypeInternalServer, "The batch deadline expired before this query started; retry it separately.")
+	utils.HandleHTTPError(rc, utils.ErrorTypeInternalServer, detail)
 	return BatchItem{Query: query, Status: rc.StatusCode(), Error: rc.Body()}
 }
 

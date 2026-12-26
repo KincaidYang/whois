@@ -61,8 +61,8 @@ func CleanStatus(in []string) []string {
 	if len(in) == 0 {
 		return []string{}
 	}
-	out := make([]string, 0, len(in))
-	seen := make(map[string]struct{}, len(in))
+	out := []string{}
+	seen := make(map[string]struct{})
 	for _, s := range in {
 		s = strings.TrimSpace(s)
 		if value, url, found := strings.Cut(s, " "); found &&

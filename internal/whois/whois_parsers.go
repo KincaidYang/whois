@@ -19,94 +19,99 @@ var (
 )
 
 // 预编译正则表达式（所有解析器共享，避免每次调用重复编译）
+//
+// Every label is anchored to the start of its line. Records also carry text
+// the registrant chose (names, addresses), and a label inside such a value
+// must not be read as a field of its own.
 var (
 	// CN / xn--fiqs8s / xn--fiqz9s
-	reCNCreationDate = regexp.MustCompile(`Registration Time: (.*)`)
-	reCNExpiryDate   = regexp.MustCompile(`Expiration Time: (.*)`)
-	reCNNameServer   = regexp.MustCompile(`Name Server: (.*)`)
-	reCNDNSSEC       = regexp.MustCompile(`DNSSEC: (.*)`)
-	reCNRegistrar    = regexp.MustCompile(`Sponsoring Registrar: (.*)`)
-	reCNDomainStatus = regexp.MustCompile(`Domain Status: (.*)`)
+	reCNCreationDate = regexp.MustCompile(`(?m)^Registration Time: (.*)`)
+	reCNExpiryDate   = regexp.MustCompile(`(?m)^Expiration Time: (.*)`)
+	reCNNameServer   = regexp.MustCompile(`(?m)^Name Server: (.*)`)
+	reCNDNSSEC       = regexp.MustCompile(`(?m)^DNSSEC: (.*)`)
+	reCNRegistrar    = regexp.MustCompile(`(?m)^Sponsoring Registrar: (.*)`)
+	reCNDomainStatus = regexp.MustCompile(`(?m)^Domain Status: (.*)`)
 
 	// HK / xn--j6w193g
-	reHKCreationDate = regexp.MustCompile(`Domain Name Commencement Date: (.*)`)
-	reHKExpiryDate   = regexp.MustCompile(`Expiry Date: (.*)`)
-	reHKNameServer   = regexp.MustCompile(`Name Servers Information:\s*\n\n((?:.+\n)+)`)
-	reHKDNSSEC       = regexp.MustCompile(`DNSSEC: (.*)`)
-	reHKRegistrar    = regexp.MustCompile(`Registrar Name: (.*)`)
-	reHKDomainStatus = regexp.MustCompile(`Domain Status: (.*)`)
+	reHKCreationDate = regexp.MustCompile(`(?m)^Domain Name Commencement Date: (.*)`)
+	reHKExpiryDate   = regexp.MustCompile(`(?m)^Expiry Date: (.*)`)
+	reHKNameServer   = regexp.MustCompile(`(?m)^Name Servers Information:\s*\n\n((?:.+\n)+)`)
+	reHKDNSSEC       = regexp.MustCompile(`(?m)^DNSSEC: (.*)`)
+	reHKRegistrar    = regexp.MustCompile(`(?m)^Registrar Name: (.*)`)
+	reHKDomainStatus = regexp.MustCompile(`(?m)^Domain Status: (.*)`)
 
 	// SO
-	reSORegistrar          = regexp.MustCompile(`Registrar: (.*)`)
-	reSODomainStatus       = regexp.MustCompile(`Domain Status: (.*)`)
-	reSOUpdatedDate        = regexp.MustCompile(`Updated Date: (.*)`)
-	reSORegistrarIANAID    = regexp.MustCompile(`Registrar IANA ID: (.*)`)
-	reSOCreationDate       = regexp.MustCompile(`Creation Date: (.*)`)
-	reSOExpiryDate         = regexp.MustCompile(`Registry Expiry Date: (.*)`)
-	reSONameServer         = regexp.MustCompile(`Name Server: (.*)`)
-	reSODNSSEC             = regexp.MustCompile(`DNSSEC: (.*)`)
-	reSODNSSecDSData       = regexp.MustCompile(`DNSSEC DS Data: (.*)`)
-	reSOLastUpdateOfRDAPDB = regexp.MustCompile(`Last update of WHOIS database: (.*)`)
+	reSORegistrar          = regexp.MustCompile(`(?m)^Registrar: (.*)`)
+	reSODomainStatus       = regexp.MustCompile(`(?m)^Domain Status: (.*)`)
+	reSOUpdatedDate        = regexp.MustCompile(`(?m)^Updated Date: (.*)`)
+	reSORegistrarIANAID    = regexp.MustCompile(`(?m)^Registrar IANA ID: (.*)`)
+	reSOCreationDate       = regexp.MustCompile(`(?m)^Creation Date: (.*)`)
+	reSOExpiryDate         = regexp.MustCompile(`(?m)^Registry Expiry Date: (.*)`)
+	reSONameServer         = regexp.MustCompile(`(?m)^Name Server: (.*)`)
+	reSODNSSEC             = regexp.MustCompile(`(?m)^DNSSEC: (.*)`)
+	reSODNSSecDSData       = regexp.MustCompile(`(?m)^DNSSEC DS Data: (.*)`)
+	reSOLastUpdateOfRDAPDB = regexp.MustCompile(`(?m)^(?:>>> )?Last update of WHOIS database: (.*)`)
 
 	// RU / SU
-	reRURegistrar          = regexp.MustCompile(`registrar: (.*)`)
-	reRUCreationDate       = regexp.MustCompile(`created:\s+(.*)`)
-	reRUExpiryDate         = regexp.MustCompile(`paid-till:\s+(.*)`)
-	reRUNameServer         = regexp.MustCompile(`nserver:[ \t]+(\S+)`) // the host only, not its glue addresses
-	reRUDomainStatus       = regexp.MustCompile(`state:\s+(.*)`)
-	reRULastUpdateOfRDAPDB = regexp.MustCompile(`Last updated on (.*)`)
+	reRURegistrar          = regexp.MustCompile(`(?m)^registrar: (.*)`)
+	reRUCreationDate       = regexp.MustCompile(`(?m)^created:[ \t]+(.*)`)
+	reRUExpiryDate         = regexp.MustCompile(`(?m)^paid-till:[ \t]+(.*)`)
+	reRUNameServer         = regexp.MustCompile(`(?m)^nserver:[ \t]+(\S+)`) // the host only, not its glue addresses
+	reRUDomainStatus       = regexp.MustCompile(`(?m)^state:[ \t]+(.*)`)
+	reRULastUpdateOfRDAPDB = regexp.MustCompile(`(?m)^Last updated on (.*)`)
 
 	// SB
-	reSBCreationDate       = regexp.MustCompile(`Creation Date: (.*)`)
-	reSBExpiryDate         = regexp.MustCompile(`Registry Expiry Date: (.*)`)
-	reSBNameServer         = regexp.MustCompile(`Name Server: (.*)`)
-	reSBDNSSEC             = regexp.MustCompile(`DNSSEC: (.*)`)
-	reSBRegistrar          = regexp.MustCompile(`Registrar: (.*)`)
-	reSBDomainStatus       = regexp.MustCompile(`Domain Status: (.*)`)
-	reSBUpdatedDate        = regexp.MustCompile(`Updated Date: (.*)`)
-	reSBRegistrarIANAID    = regexp.MustCompile(`Registrar IANA ID: (.*)`)
-	reSBDNSSecDSData       = regexp.MustCompile(`DNSSEC DS Data: (.*)`)
-	reSBLastUpdateOfRDAPDB = regexp.MustCompile(`Last update of WHOIS database: (.*)`)
+	reSBCreationDate       = regexp.MustCompile(`(?m)^Creation Date: (.*)`)
+	reSBExpiryDate         = regexp.MustCompile(`(?m)^Registry Expiry Date: (.*)`)
+	reSBNameServer         = regexp.MustCompile(`(?m)^Name Server: (.*)`)
+	reSBDNSSEC             = regexp.MustCompile(`(?m)^DNSSEC: (.*)`)
+	reSBRegistrar          = regexp.MustCompile(`(?m)^Registrar: (.*)`)
+	reSBDomainStatus       = regexp.MustCompile(`(?m)^Domain Status: (.*)`)
+	reSBUpdatedDate        = regexp.MustCompile(`(?m)^Updated Date: (.*)`)
+	reSBRegistrarIANAID    = regexp.MustCompile(`(?m)^Registrar IANA ID: (.*)`)
+	reSBDNSSecDSData       = regexp.MustCompile(`(?m)^DNSSEC DS Data: (.*)`)
+	reSBLastUpdateOfRDAPDB = regexp.MustCompile(`(?m)^(?:>>> )?Last update of WHOIS database: (.*)`)
 
 	// MO
-	reMOCreationDate = regexp.MustCompile(`Record created on (.*)`)
-	reMOExpiryDate   = regexp.MustCompile(`Record expires on (.*)`)
-	reMONameServer   = regexp.MustCompile(`Domain name servers:\s*\n\s*-+\n((?:.+\n)+)`)
+	reMOCreationDate = regexp.MustCompile(`(?m)^Record created on (.*)`)
+	reMOExpiryDate   = regexp.MustCompile(`(?m)^Record expires on (.*)`)
+	reMONameServer   = regexp.MustCompile(`(?m)^Domain name servers:\s*\n\s*-+\n((?:.+\n)+)`)
 
 	// LA
-	reLARegistrar          = regexp.MustCompile(`Registrar:\s+(.+)`)
-	reLARegistrarIANAID    = regexp.MustCompile(`Registrar IANA ID:[ \t]*(.*)`)
-	reLADomainStatus       = regexp.MustCompile(`Domain Status:\s+(.+)`)
-	reLACreationDate       = regexp.MustCompile(`Creation Date:\s+(.+)`)
-	reLAExpiryDate         = regexp.MustCompile(`Registry Expiry Date:\s+(.+)`)
-	reLAUpdatedDate        = regexp.MustCompile(`Updated Date:\s+(.+)`)
-	reLANameServer         = regexp.MustCompile(`Name Server:\s+(.+)`)
-	reLADNSSEC             = regexp.MustCompile(`DNSSEC:\s+(.+)`)
-	reLALastUpdateOfRDAPDB = regexp.MustCompile(`>>> Last update of WHOIS database:\s+(.+)`)
+	reLARegistrar          = regexp.MustCompile(`(?m)^Registrar:[ \t]+(.+)`)
+	reLARegistrarIANAID    = regexp.MustCompile(`(?m)^Registrar IANA ID:[ \t]*(.*)`)
+	reLADomainStatus       = regexp.MustCompile(`(?m)^Domain Status:[ \t]+(.+)`)
+	reLACreationDate       = regexp.MustCompile(`(?m)^Creation Date:[ \t]+(.+)`)
+	reLAExpiryDate         = regexp.MustCompile(`(?m)^Registry Expiry Date:[ \t]+(.+)`)
+	reLAUpdatedDate        = regexp.MustCompile(`(?m)^Updated Date:[ \t]+(.+)`)
+	reLANameServer         = regexp.MustCompile(`(?m)^Name Server:[ \t]+(.+)`)
+	reLADNSSEC             = regexp.MustCompile(`(?m)^DNSSEC:[ \t]+(.+)`)
+	reLALastUpdateOfRDAPDB = regexp.MustCompile(`(?m)^>>> Last update of WHOIS database:[ \t]+(.+)`)
 
 	// EU (EURid)。port-43 响应不含任何日期与联系人信息（隐私政策），
 	// 可提取的字段只有注册商、域名服务器与 DNSSEC 公钥。
-	reEURegistrarName = regexp.MustCompile(`Registrar:\s*\n\s*Name:\s*(.*)`)
-	reEUNameServers   = regexp.MustCompile(`(?s)Name servers:\s*\n(.*?)\n\s*\n`)
-	reEUStatus        = regexp.MustCompile(`Status:\s*(.*)`)
+	reEURegistrarName = regexp.MustCompile(`(?m)^Registrar:\s*\n\s*Name:[ \t]*(.*)`)
+	reEUNameServers   = regexp.MustCompile(`(?ms)^Name servers:\s*\n(.*?)\n\s*\n`)
+	reEUStatus        = regexp.MustCompile(`(?m)^Status:[ \t]*(.*)`)
 	reEUKeys          = regexp.MustCompile(`\nKeys:\s*\n`)
 
 	// JP WHOIS 预编译正则表达式。标签与值之间只允许空格/制表符：\s 会越过
 	// 换行，把空字段读成下一行的内容。
 	// 格式1：.jp 域名
-	reJPDomainName = regexp.MustCompile(`\[Domain Name\][ \t]+(.*)`)
-	reJPRegistrant = regexp.MustCompile(`\[Registrant\][ \t]+(.*)`)
-	reJPNameServer = regexp.MustCompile(`\[Name Server\][ \t]+(\S+)`)
+	reJPDomainName = regexp.MustCompile(`(?m)^\[Domain Name\][ \t]+(.*)`)
+	reJPRegistrant = regexp.MustCompile(`(?m)^\[Registrant\][ \t]+(.*)`)
+	reJPNameServer = regexp.MustCompile(`(?m)^\[Name Server\][ \t]+(\S+)`)
 	// 格式2：.co.jp 等变体域名
-	reJPDomainNameAlt = regexp.MustCompile(`a\.\s*\[ドメイン名\][ \t]+(.*)`)
-	reJPOrganization  = regexp.MustCompile(`g\.\s*\[Organization\][ \t]+(.*)`)
-	reJPNameServerAlt = regexp.MustCompile(`p\.[ \t]*\[ネームサーバ\][ \t]+(\S+)`)
+	reJPDomainNameAlt = regexp.MustCompile(`(?m)^a\.\s*\[ドメイン名\][ \t]+(.*)`)
+	reJPOrganization  = regexp.MustCompile(`(?m)^g\.\s*\[Organization\][ \t]+(.*)`)
+	reJPNameServerAlt = regexp.MustCompile(`(?m)^p\.[ \t]*\[ネームサーバ\][ \t]+(\S+)`)
 	// 通用字段
-	reJPCreationDate = regexp.MustCompile(`\[登録年月日\][ \t]+(.*)`)
-	reJPExpiryDate   = regexp.MustCompile(`\[有効期限\][ \t]+(.*)`)
-	reJPStatus       = regexp.MustCompile(`\[状態\][ \t]+(.*)`)
-	reJPLockStatus   = regexp.MustCompile(`\[ロック状態\][ \t]+(.*)`)
-	reJPUpdatedDate  = regexp.MustCompile(`\[最終更新\][ \t]+(.*)`)
+	reJPCreationDate = regexp.MustCompile(`(?m)^\[登録年月日\][ \t]+(.*)`)
+	reJPExpiryDate   = regexp.MustCompile(`(?m)^\[有効期限\][ \t]+(.*)`)
+	reJPStatus       = regexp.MustCompile(`(?m)^\[状態\][ \t]+(.*)`)
+	reJPLockStatus   = regexp.MustCompile(`(?m)^\[ロック状態\][ \t]+(.*)`)
+	reJPUpdatedDate  = regexp.MustCompile(`(?m)^\[最終更新\][ \t]+(.*)`)
+	reJPSigningKey   = regexp.MustCompile(`(?m)^(?:\[Signing Key\]|s\. \[署名鍵\])`)
 	// 工具正则
 	reJPExpiryInStatus = regexp.MustCompile(`\((\d{4}/\d{2}/\d{2})\)`)
 	reTZSuffix         = regexp.MustCompile(`\s*\([A-Z]+\)\s*$`)
@@ -121,7 +126,8 @@ var (
 var ErrUnrecognizedResponse = errors.New("unrecognized WHOIS response")
 
 // Explicit not-found messages, as the registries send them (each verified
-// against a live query for a nonexistent name). Matched case-insensitively.
+// against a live query for a nonexistent name). Matched case-insensitively at
+// the start of a line, see notFoundOr.
 const (
 	markerCN    = "No matching record"                 // CNNIC (.cn, .中国, .中國)
 	markerHK    = "The domain has not been registered" // HKIRC
@@ -132,7 +138,7 @@ const (
 	// Names the registry keeps back from registration (gov.cn, www.hk) get a
 	// notice instead of a record. Like an unregistered name, there is
 	// nothing to show.
-	markerCNReserved = "can not be registered online"
+	markerCNReserved = "the Domain Name you apply can not be registered online"
 	markerHKReserved = "This domain is currently not available for registration"
 )
 
@@ -151,11 +157,19 @@ func firstLine(response string) string {
 // ErrUnrecognizedResponse (with the first line, for the logs) otherwise.
 // Treating every unreadable answer as not-found would turn a rate-limit
 // notice into a cached 404 for a name that is in fact registered.
+//
+// A marker only counts at the start of a line (after the "%" some registries
+// begin comments with), where the registries print it: anywhere else it may be
+// part of a value the registrant chose.
 func notFoundOr(response string, markers ...string) error {
-	lower := strings.ToLower(response)
-	for _, m := range markers {
-		if strings.Contains(lower, strings.ToLower(m)) {
-			return utils.ErrDomainNotFound
+	for line := range strings.SplitSeq(response, "\n") {
+		if comment, ok := strings.CutPrefix(line, "%"); ok {
+			line = strings.TrimLeft(comment, " \t")
+		}
+		for _, m := range markers {
+			if len(line) >= len(m) && strings.EqualFold(line[:len(m)], m) {
+				return utils.ErrDomainNotFound
+			}
 		}
 	}
 	return fmt.Errorf("%w: %.120q", ErrUnrecognizedResponse, firstLine(response))
@@ -467,7 +481,11 @@ func ParseWhoisResponseRU(response string, domain string) (model.DomainInfo, err
 		// 所有状态写在同一行，以逗号分隔："REGISTERED, DELEGATED, VERIFIED"
 		var statuses []string
 		for _, match := range matchDomainStatuses {
-			statuses = append(statuses, strings.Split(match[1], ",")...)
+			for status := range strings.SplitSeq(match[1], ",") {
+				if status = strings.TrimSpace(status); status != "" {
+					statuses = append(statuses, status)
+				}
+			}
 		}
 		domainInfo.Status = model.CleanStatus(statuses)
 	}
@@ -692,7 +710,11 @@ func ParseWhoisResponseJP(response string, domain string) (model.DomainInfo, err
 	name := matchFirstGroup(reJPDomainName, response,
 		func() string { return matchFirstGroup(reJPDomainNameAlt, response, nil) })
 	if name != "" {
-		domainInfo.LdhName = strings.ToLower(name)
+		// As for RDAP: a record for another name is not an answer.
+		got, err := utils.DomainToASCII(name)
+		if err != nil || !strings.EqualFold(got, domain) {
+			return model.DomainInfo{}, fmt.Errorf("%w: describes %.120q, queried %q", ErrUnrecognizedResponse, name, domain)
+		}
 	}
 
 	// 解析注册人/组织 - 尝试两种格式。JPRS 本身即注册局兼唯一注册商，
@@ -775,11 +797,6 @@ func ParseWhoisResponseEU(response string, domain string) (model.DomainInfo, err
 	// Registries answering with CRLF would otherwise leave a "\r" on
 	// every value captured up to the end of a line.
 	response = strings.ReplaceAll(response, "\r", "")
-	// 未注册域名返回 "Status: AVAILABLE"
-	if status := matchFirstGroup(reEUStatus, response, nil); strings.EqualFold(status, "AVAILABLE") {
-		return model.DomainInfo{}, utils.ErrDomainNotFound
-	}
-
 	domainInfo := newDomainInfo(domain)
 
 	// 解析注册商（Registrar 块内的 Name 行）
@@ -810,6 +827,10 @@ func ParseWhoisResponseEU(response string, domain string) (model.DomainInfo, err
 	domainInfo.SecureDNS = &model.SecureDNS{DelegationSigned: reEUKeys.MatchString(response)}
 
 	if domainInfo.Registrar == "" {
+		// 未注册域名返回 "Status: AVAILABLE"
+		if status := matchFirstGroup(reEUStatus, response, nil); strings.EqualFold(status, "AVAILABLE") {
+			return model.DomainInfo{}, utils.ErrDomainNotFound
+		}
 		return model.DomainInfo{}, notFoundOr(response)
 	}
 
@@ -847,14 +868,11 @@ func matchAllFirstGroup(re *regexp.Regexp, s string) []string {
 // extractSigningKey 从 JP WHOIS 响应中提取 DNSSEC 签名数据
 func extractSigningKey(response string) string {
 	// 支持 [Signing Key] 和 s. [署名鍵] 两种标签
-	var afterKey string
-	if _, after, ok := strings.Cut(response, "[Signing Key]"); ok {
-		afterKey = after
-	} else if _, after, ok := strings.Cut(response, "s. [署名鍵]"); ok {
-		afterKey = after
-	} else {
+	loc := reJPSigningKey.FindStringIndex(response)
+	if loc == nil {
 		return ""
 	}
+	afterKey := response[loc[1]:]
 
 	// 找到下一个字段或空行作为结束边界
 	endIdx := len(afterKey)

@@ -108,7 +108,7 @@ func (rc *RedisCache) Get(ctx context.Context, key string) (CacheResult, error) 
 		}
 		slog.Warn("Redis GET failed", "key", key, "err", err)
 		metrics.CacheRequestsTotal.WithLabelValues("redis", "error").Inc()
-		rc.setHealthy(false)
+		rc.noteFailure(err)
 		return CacheResult{Found: false}, err
 	}
 }
@@ -131,7 +131,7 @@ func (rc *RedisCache) Set(ctx context.Context, key string, value string, expirat
 		}
 		slog.Warn("Redis SET failed", "key", key, "err", err)
 		metrics.CacheRequestsTotal.WithLabelValues("redis", "error").Inc()
-		rc.setHealthy(false)
+		rc.noteFailure(err)
 		return err
 	}
 
@@ -165,7 +165,7 @@ func (rc *RedisCache) Del(ctx context.Context, keys ...string) error {
 		}
 		slog.Warn("Redis DEL failed", "keys", len(keys), "err", err)
 		metrics.CacheRequestsTotal.WithLabelValues("redis", "error").Inc()
-		rc.setHealthy(false)
+		rc.noteFailure(err)
 		return err
 	}
 
@@ -177,6 +177,16 @@ func (rc *RedisCache) IsHealthy() bool {
 	rc.mu.RLock()
 	defer rc.mu.RUnlock()
 	return rc.healthy
+}
+
+// noteFailure marks Redis unhealthy after a failed command, unless the command
+// only waited in vain for a free connection. That is this instance's own load,
+// not a Redis fault, and marking it unhealthy would cut every request off from
+// the shared cache until the next health check.
+func (rc *RedisCache) noteFailure(err error) {
+	if !errors.Is(err, redis.ErrPoolTimeout) {
+		rc.setHealthy(false)
+	}
 }
 
 // setHealthy safely sets the healthy status

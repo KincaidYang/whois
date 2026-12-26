@@ -156,9 +156,9 @@ func checkCommon(c rdapCommon, wantClass string) error {
 	case c.ErrorCode == http.StatusNotFound:
 		return utils.ErrResourceNotFound
 	case c.ErrorCode != 0:
-		return fmt.Errorf("%w: error object %d %q", ErrInvalidResponse, c.ErrorCode, c.Title)
+		return fmt.Errorf("%w: error object %d %.120q", ErrInvalidResponse, c.ErrorCode, c.Title)
 	case c.ObjectClassName != "" && !strings.EqualFold(c.ObjectClassName, wantClass):
-		return fmt.Errorf("%w: objectClassName %q, want %q", ErrInvalidResponse, c.ObjectClassName, wantClass)
+		return fmt.Errorf("%w: objectClassName %.120q, want %q", ErrInvalidResponse, c.ObjectClassName, wantClass)
 	}
 	return nil
 }
@@ -267,7 +267,7 @@ func ParseRDAPResponseforDomain(response, domain string) (model.DomainInfo, erro
 		return model.DomainInfo{}, fmt.Errorf("%w: no ldhName or unicodeName", ErrInvalidResponse)
 	}
 	if got, want := normalizeDomainName(name), normalizeDomainName(domain); got != want {
-		return model.DomainInfo{}, fmt.Errorf("%w: describes %q, queried %q", ErrInvalidResponse, got, want)
+		return model.DomainInfo{}, fmt.Errorf("%w: describes %.120q, queried %q", ErrInvalidResponse, got, want)
 	}
 
 	info := model.DomainInfo{
@@ -375,7 +375,7 @@ func ParseRDAPResponseforIP(response, query string) (model.IPInfo, error) {
 	start, errStart := netip.ParseAddr(rdap.StartAddress)
 	end, errEnd := netip.ParseAddr(rdap.EndAddress)
 	if errStart != nil || errEnd != nil {
-		return model.IPInfo{}, fmt.Errorf("%w: startAddress %q / endAddress %q", ErrInvalidResponse, rdap.StartAddress, rdap.EndAddress)
+		return model.IPInfo{}, fmt.Errorf("%w: startAddress %.120q / endAddress %.120q", ErrInvalidResponse, rdap.StartAddress, rdap.EndAddress)
 	}
 	first, last, err := addrRange(query)
 	if err != nil {
@@ -385,7 +385,7 @@ func ParseRDAPResponseforIP(response, query string) (model.IPInfo, error) {
 	// Both endpoints must be in the query's family: netip orders every IPv6
 	// address after every IPv4 one, so a mixed range would otherwise pass.
 	if start.BitLen() != first.BitLen() || end.BitLen() != first.BitLen() || first.Less(start) || end.Less(last) {
-		return model.IPInfo{}, fmt.Errorf("%w: network %s - %s does not cover %s", ErrInvalidResponse, start, end, query)
+		return model.IPInfo{}, fmt.Errorf("%w: network %.120s - %.120s does not cover %s", ErrInvalidResponse, start, end, query)
 	}
 
 	info := model.IPInfo{
@@ -471,7 +471,7 @@ func ParseRDAPResponseforASN(response string, asn uint32) (model.ASNInfo, error)
 		return model.ASNInfo{}, fmt.Errorf("%w: incomplete autnum range", ErrInvalidResponse)
 	default:
 		if n, ok := handleASN(rdap.Handle); !ok || n != asn {
-			return model.ASNInfo{}, fmt.Errorf("%w: no autnum range, and handle %q does not name AS%d", ErrInvalidResponse, rdap.Handle, asn)
+			return model.ASNInfo{}, fmt.Errorf("%w: no autnum range, and handle %.120q does not name AS%d", ErrInvalidResponse, rdap.Handle, asn)
 		}
 	}
 

@@ -37,6 +37,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The binary in the Docker images is built without the symbol table and DWARF
   debug information (`-s -w`), like the release archives, which makes it about
   30% smaller. Panic stack traces are unaffected.
+- JSON-RPC batches on `/mcp`, which only clients on MCP protocol 2025-03-26 can
+  send, follow the rules of `POST /batch`: at most `batch.maxItems` messages and
+  queries, and more than one `tools/call` only with `batch.enabled` set. They
+  used to be accepted at any length, whatever the setting.
+- A whole `/mcp` exchange takes one `server.rateLimit` slot until its response
+  has been sent, and `subscriptions/listen` is refused. The tool list never
+  changes, so there was nothing to be notified of.
 - The documentation was checked against the code. Corrected in the README, the
   OpenAPI document and `docs/errors.md`: when `unicodeName` is returned (always,
   not only for IDNs), the `Cache-Control` values with authentication or
@@ -48,6 +55,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is too short." now return 503 `upstream-rate-limited` instead of 500
   `query-failed`, and count as `rate_limited` instead of `bad_response` in
   `whois_upstream_errors_total`.
+- Running out of Redis connections under load no longer counts as a Redis
+  failure, which sent every request to the in-memory cache for up to 30 seconds.
 
 ### Security
 - WHOIS and RDAP replies are capped at 256 KiB instead of 2 MiB. JSON encoding
@@ -59,6 +68,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Upstream connections to the deprecated ranges `fec0::/10` (site-local) and
   `192.88.99.0/24` (6to4 relay anycast) are refused. No public registry uses
   them, but a private network may still route them.
+- WHOIS fields and not-found messages are only recognized at the start of a
+  line. A registrant could put a label such as `Name Server:` in their name or
+  address and have it returned as a field of the domain. A `.jp` record for
+  another name than the one queried is refused.
+- With every `server.rateLimit` slot taken, as many requests again can be
+  answered from the cache; further ones get 429. There was no limit before.
+- One result may take up 512 KiB and the results of a batch 4 MiB together. A
+  larger single result is an error; in a batch, the items that no longer fit are.
+- `/metrics` answers at most 10 requests at a time, others get 503.
+- Redirects from RDAP servers to a loopback or private address are recognized in
+  every spelling (`127.1`, `0x7f.1`, `2130706433`, …), and redirects to local
+  names such as `localhost` or `*.internal` are refused. This matters with
+  `proxy.server`, where the proxy resolves the name.
+- Startup errors about `auth.keys` and `proxy.server` no longer quote the
+  configuration, which could write an API key or the proxy password to the log.
+- Errors in the log are cut to 512 bytes, so an upstream can't fill it.
 
 ## [1.7.0] - 2026-12-22
 

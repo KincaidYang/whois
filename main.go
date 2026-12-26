@@ -178,21 +178,41 @@ func maxBytes(next http.Handler, n int64) http.Handler {
 	})
 }
 
-// chargeMCPBatch makes a JSON-RPC batch on /mcp cost one rate-limit token
-// per tools/call it carries, the same as sending those calls one by one.
-// The go-sdk still accepts batches from clients that speak protocol
-// 2025-03-26 (the version it assumes when MCP-Protocol-Version is absent),
-// while withAuth charges one token per HTTP request, so a key with a
-// per-minute budget could otherwise run any number of lookups per token.
-// withAuth has already charged one token; this charges the rest, like
-// /batch does for its items. Bodies that are not a JSON array pass through
-// untouched, and so do requests whose protocol version forbids batching:
-// the SDK rejects those whole, so nothing runs and nothing is charged.
-func chargeMCPBatch(next http.Handler) http.Handler {
+// admitMCP takes a concurrency slot for a whole /mcp exchange (handlers.Admit)
+// and gives it back once the response has been written. The tools only see the
+// time their query takes; without this, requests that don't query (listings,
+// cached answers) and clients that read slowly would not count at all.
+func admitMCP(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		client := config.AuthClientFromContext(r.Context())
-		if r.Method != http.MethodPost || client == nil || client.Limiter == nil ||
-			!mcpVersionAllowsBatch(r.Header.Get("Mcp-Protocol-Version")) {
+		ctx, release, ok := handlers.Admit(r.Context())
+		if !ok {
+			slog.WarnContext(ctx, "rate limit reached", "path", r.URL.Path)
+			utils.WriteRateLimited(w)
+			metrics.HTTPRequestsTotal.WithLabelValues("mcp", "429").Inc()
+			return
+		}
+		defer release()
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+// limitMCPBatch holds a JSON-RPC batch on /mcp to the rules of /batch. The
+// go-sdk still accepts batches from clients that speak protocol 2025-03-26
+// (the version it assumes when MCP-Protocol-Version is absent), of any length
+// that fits the body, and runs every message in them. Here a batch may
+//
+//   - carry at most batch.maxItems messages and look up as many names,
+//   - carry more than one tools/call only when batch.enabled is set, and
+//   - run only if the key can pay one rate-limit token per tools/call, as for
+//     the same calls sent one by one. withAuth has already charged the first;
+//     this charges the rest.
+//
+// Bodies that are not a JSON array pass through untouched, and so do requests
+// whose protocol version forbids batching and batches holding an invalid
+// message: the SDK rejects those whole, so nothing runs and nothing is charged.
+func limitMCPBatch(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || !mcpVersionAllowsBatch(r.Header.Get("Mcp-Protocol-Version")) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -205,7 +225,26 @@ func chargeMCPBatch(next http.Handler) http.Handler {
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(body))
-		retryAfter, tooLarge := client.ChargeBatch(time.Now(), countBatchToolCalls(body))
+
+		batch, err := inspectMCPBatch(body)
+		if err != nil {
+			// The SDK's decoder is more lenient in places. A batch this one
+			// can't read can't be counted, so it must not run.
+			utils.HandleHTTPError(w, utils.ErrorTypeBadRequest, "Invalid JSON-RPC batch.")
+			return
+		}
+		if batch.calls > 1 && !config.BatchEnabled {
+			utils.WriteBatchDisabled(w)
+			return
+		}
+		if max(batch.messages, batch.lookups) > config.BatchMaxItems {
+			utils.HandleHTTPError(w, utils.ErrorTypeBadRequest,
+				"Too many messages or queries in one JSON-RPC batch: the limit on this instance is "+strconv.Itoa(config.BatchMaxItems)+".")
+			return
+		}
+
+		client := config.AuthClientFromContext(r.Context())
+		retryAfter, tooLarge := client.ChargeBatch(time.Now(), batch.calls)
 		switch {
 		case tooLarge:
 			utils.WriteRateLimitedBatch(w)
@@ -231,31 +270,50 @@ func mcpVersionAllowsBatch(v string) bool {
 	return v == "" || (v < mcpFirstNoBatchVersion && slices.Contains(sdkmcp.SupportedProtocolVersions(), v))
 }
 
-// countBatchToolCalls returns how many tools/call requests a JSON-RPC batch
-// body holds, or 0 when the body is not a batch the SDK would run. It decodes
-// each message with the SDK's own jsonrpc.DecodeMessage, as the transport
-// does: one message failing to decode makes the SDK reject the whole batch
-// before anything runs, so such a batch is not charged.
-func countBatchToolCalls(body []byte) int {
+// mcpBatch is what limitMCPBatch needs to know about a JSON-RPC batch.
+type mcpBatch struct {
+	messages int
+	calls    int // tools/call requests
+	lookups  int // names those calls look up
+}
+
+// inspectMCPBatch counts what a JSON-RPC batch body holds. The counts are zero
+// when the body is not a batch, or one the SDK will reject before running
+// anything because a message in it is invalid: messages are decoded with the
+// SDK's own jsonrpc.DecodeMessage, as the transport does. The error means the
+// body starts like a batch but is not valid JSON.
+func inspectMCPBatch(body []byte) (mcpBatch, error) {
 	trimmed := bytes.TrimLeft(body, " \t\r\n")
 	if len(trimmed) == 0 || trimmed[0] != '[' {
-		return 0
+		return mcpBatch{}, nil
 	}
 	var raws []json.RawMessage
-	if json.Unmarshal(trimmed, &raws) != nil {
-		return 0
+	if err := json.Unmarshal(trimmed, &raws); err != nil {
+		return mcpBatch{}, err
 	}
-	calls := 0
+	batch := mcpBatch{messages: len(raws)}
+	if batch.messages > config.BatchMaxItems {
+		return batch, nil // refused for that alone
+	}
 	for _, raw := range raws {
 		msg, err := jsonrpc.DecodeMessage(raw)
 		if err != nil {
-			return 0
+			return mcpBatch{}, nil
 		}
-		if req, ok := msg.(*jsonrpc.Request); ok && req.IsCall() && req.Method == "tools/call" {
-			calls++
+		req, ok := msg.(*jsonrpc.Request)
+		if !ok || !req.IsCall() || req.Method != "tools/call" {
+			continue
 		}
+		batch.calls++
+		var params struct {
+			Arguments struct {
+				Queries []json.RawMessage `json:"queries"`
+			} `json:"arguments"`
+		}
+		_ = json.Unmarshal(req.Params, &params) // the tool reports bad arguments
+		batch.lookups += max(len(params.Arguments.Queries), 1)
 	}
-	return calls
+	return batch, nil
 }
 
 // errReader is an io.Reader that always fails with err.
@@ -303,8 +361,7 @@ func newMetricsServer() *http.Server {
 		return nil
 	}
 	mux := http.NewServeMux()
-	mux.Handle("/metrics", promhttp.InstrumentMetricHandler(prometheus.DefaultRegisterer,
-		promhttp.HandlerFor(prometheus.Gatherers{prometheus.DefaultGatherer, metrics.ClientRegistry}, promhttp.HandlerOpts{})))
+	mux.Handle("/metrics", metricsHandler(prometheus.Gatherers{prometheus.DefaultGatherer, metrics.ClientRegistry}))
 	return &http.Server{
 		Addr:              config.MetricsAddr,
 		Handler:           mux,
@@ -314,6 +371,17 @@ func newMetricsServer() *http.Server {
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    16 << 10, // 16 KiB
 	}
+}
+
+// maxMetricsRequests caps the /metrics responses in progress. Each one gathers
+// and encodes every metric; a few scrapers never need more. Past it the answer
+// is 503.
+const maxMetricsRequests = 10
+
+// metricsHandler serves the metrics g gathers, along with the handler's own.
+func metricsHandler(g prometheus.Gatherer) http.Handler {
+	return promhttp.InstrumentMetricHandler(prometheus.DefaultRegisterer,
+		promhttp.HandlerFor(g, promhttp.HandlerOpts{MaxRequestsInFlight: maxMetricsRequests}))
 }
 
 // startMetricsServer binds server.metricsAddr and serves /metrics on it in
@@ -379,7 +447,7 @@ func registerRoutes(mux *http.ServeMux) {
 	// own listener (newMetricsServer). The default registry leaves out the
 	// per-client metrics.
 	if config.MetricsAddr == "" {
-		mux.HandleFunc("/metrics", getOnly(promhttp.Handler().ServeHTTP))
+		mux.HandleFunc("/metrics", getOnly(metricsHandler(prometheus.DefaultGatherer).ServeHTTP))
 	}
 
 	// OpenAPI 3.1 service description
@@ -388,7 +456,7 @@ func registerRoutes(mux *http.ServeMux) {
 	// MCP Streamable HTTP endpoint. Cap the body like /batch does: the go-sdk
 	// transport reads the whole request into memory, so an unbounded POST would
 	// otherwise be an easy amplification vector.
-	mux.Handle("/mcp", maxBytes(chargeMCPBatch(mcp.NewHandler(config.Version)), maxMCPBody))
+	mux.Handle("/mcp", maxBytes(admitMCP(limitMCPBatch(mcp.NewHandler(config.Version))), maxMCPBody))
 
 	// Bulk query endpoint (off unless batch.enabled is set)
 	mux.HandleFunc("/batch", batchHandler)
@@ -434,21 +502,18 @@ func batchHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	config.Wg.Add(1)
-	select {
-	case config.ConcurrencyLimiter <- struct{}{}:
-	default:
-		config.Wg.Done()
+	defer config.Wg.Done()
+
+	ctx, release, _ := handlers.Admit(r.Context())
+	defer release()
+	if !handlers.HasSlot(ctx) {
 		slog.WarnContext(r.Context(), "rate limit reached", "path", r.URL.Path)
 		utils.WriteRateLimited(w)
 		metrics.HTTPRequestsTotal.WithLabelValues("batch", "429").Inc()
 		return
 	}
-	defer func() {
-		config.Wg.Done()
-		<-config.ConcurrencyLimiter
-	}()
 
-	ctx, cancel := context.WithTimeout(r.Context(), config.RequestTimeout)
+	ctx, cancel := context.WithTimeout(ctx, config.RequestTimeout)
 	defer cancel()
 
 	sw := &statusWriter{ResponseWriter: w, code: http.StatusOK}
@@ -477,7 +542,8 @@ var typedPathError = map[string]string{
 
 // serve answers a single query. It occupies one concurrency slot; when none is
 // free it can still answer from the cache, and is rejected with 429 only if it
-// would have to query upstream.
+// would have to query upstream or too many others are doing the same
+// (handlers.Admit).
 func serve(w http.ResponseWriter, r *http.Request, resource, want string) {
 	config.Wg.Add(1)
 	defer config.Wg.Done()
@@ -485,18 +551,18 @@ func serve(w http.ResponseWriter, r *http.Request, resource, want string) {
 	ctx, cancel := context.WithTimeout(r.Context(), config.RequestTimeout)
 	defer cancel()
 
-	hasSlot := true
-	select {
-	case config.ConcurrencyLimiter <- struct{}{}:
-		defer func() { <-config.ConcurrencyLimiter }()
-	default:
-		hasSlot = false
-		ctx = handlers.WithoutUpstream(ctx)
-	}
-
 	// Classify once, and query the canonical form: equivalent spellings of one
 	// IP or prefix must not each get their own cache entry and upstream query.
 	resourceType, resource := utils.ClassifyResource(strings.ToLower(resource))
+
+	ctx, release, ok := handlers.Admit(ctx)
+	if !ok {
+		slog.WarnContext(ctx, "rate limit reached", "path", r.URL.Path)
+		utils.WriteRateLimited(w)
+		metrics.HTTPRequestsTotal.WithLabelValues(resourceType, "429").Inc()
+		return
+	}
+	defer release()
 
 	// ?raw requests the unparsed WHOIS text (domains only; RDAP-backed IP
 	// and ASN lookups have no raw-text form). ?raw=0 / ?raw=false opt out.
@@ -552,7 +618,7 @@ func serve(w http.ResponseWriter, r *http.Request, resource, want string) {
 	}
 
 	metrics.HTTPRequestsTotal.WithLabelValues(resourceType, strconv.Itoa(code)).Inc()
-	if hasSlot || code != http.StatusTooManyRequests {
+	if handlers.HasSlot(ctx) || code != http.StatusTooManyRequests {
 		// A rejection says nothing about how long a query takes.
 		metrics.HTTPRequestDuration.WithLabelValues(resourceType).Observe(time.Since(start).Seconds())
 	}

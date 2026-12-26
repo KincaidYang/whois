@@ -35,9 +35,10 @@ The MCP face of `POST /batch`: disabled unless the operator sets
 charged against per-key rate limits at one request per query.
 
 Clients on protocol 2025-03-26 (also assumed when a request carries no
-`MCP-Protocol-Version` header) may still send JSON-RPC batches; each
-`tools/call` in a batch is charged as one request, the same as sending the
-calls one by one.
+`MCP-Protocol-Version` header) may still send JSON-RPC batches, under the same
+rules: at most `batch.maxItems` messages and queries, and more than one
+`tools/call` only with `batch.enabled: true`. Each `tools/call` is charged as
+one request, the same as sending the calls one by one.
 
 ## Client setup
 

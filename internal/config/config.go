@@ -92,6 +92,9 @@ var (
 	// RateLimit is used to set the number of concurrent requests
 	RateLimit          int
 	ConcurrencyLimiter chan struct{}
+	// CacheOnlyLimiter caps the requests served from the cache while every
+	// ConcurrencyLimiter slot is taken; see handlers.Admit.
+	CacheOnlyLimiter chan struct{}
 	// UpstreamLimit caps how many upstream WHOIS/RDAP queries run at once.
 	// Each query holds an UpstreamLimiter permit while it runs, however many
 	// requests share its result and whether they came in singly, in a batch
@@ -317,6 +320,7 @@ func load() {
 	// Set the number of concurrent requests
 	RateLimit = config.Server.RateLimit
 	ConcurrencyLimiter = make(chan struct{}, RateLimit)
+	CacheOnlyLimiter = make(chan struct{}, RateLimit)
 	UpstreamLimit = config.Server.UpstreamLimit
 	UpstreamLimiter = make(chan struct{}, UpstreamLimit)
 	MetricsAddr = config.Server.MetricsAddr
@@ -600,21 +604,19 @@ func validateListenAddr(s string) error {
 // validateProxyURL checks that s is an absolute URL with a host and a scheme
 // http.Transport's Proxy function supports.
 //
-// Errors never include the URL: it may carry credentials (user:password@),
-// and the error ends up in the startup log.
+// Errors never include any part of the URL: it may carry credentials
+// (user:password@), and the error ends up in the startup log. That goes for
+// url.Parse's own message too: a password holding a "/", "?" or "#" ends the
+// host part early, and the message then quotes the password as a bad port.
 func validateProxyURL(s string) error {
 	u, err := url.Parse(s)
 	if err != nil {
-		var urlErr *url.Error
-		if errors.As(err, &urlErr) {
-			err = urlErr.Err
-		}
-		return fmt.Errorf("invalid URL: %w", err)
+		return errors.New("invalid URL (special characters in the username or password must be percent-encoded, or set proxy.username and proxy.password instead)")
 	}
 	switch u.Scheme {
 	case "http", "https", "socks5", "socks5h":
 	default:
-		return fmt.Errorf("unsupported scheme %q (use http, https, socks5 or socks5h)", u.Scheme)
+		return errors.New("missing or unsupported scheme (use http, https, socks5 or socks5h)")
 	}
 	if u.Host == "" {
 		return errors.New("missing host")
@@ -757,7 +759,7 @@ func parseConfig(data []byte, ext string) (Config, error) {
 	if err := detectLegacyKeys(raw); err != nil {
 		return config, err
 	}
-	if err := checkAuthKeyEntries(raw); err != nil {
+	if err := checkAuthSection(raw); err != nil {
 		return config, err
 	}
 
@@ -797,26 +799,79 @@ func parseConfig(data []byte, ext string) (Config, error) {
 	return config, nil
 }
 
-// checkAuthKeyEntries rejects null entries in auth.keys, such as "keys:
-// [null]" or a list item left blank ("- " with nothing after it). The decoder
-// drops them, so a list meant to hold a key would decode as empty and the
-// service would start without authentication.
-func checkAuthKeyEntries(raw map[string]any) error {
-	auth, ok := raw["auth"].(map[string]any)
-	if !ok {
-		return nil
-	}
-	keys, ok := auth["keys"].([]any)
-	if !ok {
-		return nil
-	}
-	for i, entry := range keys {
-		if entry == nil {
-			return fmt.Errorf("auth.keys[%d] is empty; remove the entry or give it a key", i)
+// checkAuthSection checks the shape of the auth section before the strict
+// decode, whose errors quote the offending field name or value: with a
+// misplaced key that is the key itself, and the error goes to the startup log.
+// The errors here only say where the problem is.
+//
+// It also rejects null entries in auth.keys, such as "keys: [null]" or a list
+// item left blank ("- " with nothing after it). The decoder drops them, so a
+// list meant to hold a key would decode as empty and the service would start
+// without authentication.
+//
+// Names are compared case-insensitively because encoding/json matches them
+// that way; in YAML the strict decode still rejects a wrong case.
+func checkAuthSection(raw map[string]any) error {
+	for name, section := range raw {
+		if !strings.EqualFold(name, "auth") || section == nil {
+			continue
+		}
+		auth, ok := section.(map[string]any)
+		if !ok {
+			return errors.New("auth must be a section holding keys")
+		}
+		for name, value := range auth {
+			if !strings.EqualFold(name, "keys") {
+				return errors.New("unknown field in auth; the only setting there is auth.keys")
+			}
+			if value == nil {
+				continue
+			}
+			keys, ok := value.([]any)
+			if !ok {
+				return errors.New("auth.keys must be a list")
+			}
+			for i, entry := range keys {
+				if err := checkAuthKeyEntry(entry); err != nil {
+					return fmt.Errorf("auth.keys[%d] %w", i, err)
+				}
+			}
 		}
 	}
 	return nil
 }
+
+// checkAuthKeyEntry checks one entry of auth.keys for checkAuthSection.
+func checkAuthKeyEntry(entry any) error {
+	switch entry := entry.(type) {
+	case nil:
+		return errors.New("is empty; remove the entry or give it a key")
+	case []any:
+		return errors.New("is a list; it must be a key or {key, name, rateLimit}")
+	case map[string]any:
+		for name, value := range entry {
+			switch strings.ToLower(name) {
+			case "key", "name":
+				switch value.(type) {
+				case []any, map[string]any:
+					return fmt.Errorf("has a %s that is not a string", strings.ToLower(name))
+				}
+			case "ratelimit":
+				switch value.(type) {
+				case nil, int, int64, uint64, float64:
+				default:
+					return errors.New("has a rateLimit that is not a number")
+				}
+			default:
+				return errUnknownAuthField
+			}
+		}
+	}
+	return nil
+}
+
+// errUnknownAuthField leaves the field's name out, see checkAuthSection.
+var errUnknownAuthField = errors.New("has an unknown field; the fields are key, name and rateLimit")
 
 // parseBoolEnv interprets a boolean environment variable. "true"/"1" mean true
 // and "false"/"0" mean false (case-insensitive, surrounding whitespace ignored).

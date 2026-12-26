@@ -3,6 +3,7 @@ package utils
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -43,4 +44,18 @@ func (e *UpstreamRateLimitedError) Error() string {
 // Is makes errors.Is(err, ErrUpstreamRateLimited) match.
 func (e *UpstreamRateLimitedError) Is(target error) bool {
 	return target == ErrUpstreamRateLimited
+}
+
+// maxLoggedError bounds an error message in the log, in bytes.
+const maxLoggedError = 512
+
+// LoggedError returns err's message for the log, cut to maxLoggedError bytes.
+// The error of an upstream query can quote what the upstream sent (a redirect
+// target, a malformed status line), whose length the upstream chooses.
+func LoggedError(err error) string {
+	msg := err.Error()
+	if len(msg) <= maxLoggedError {
+		return msg
+	}
+	return strings.ToValidUTF8(msg[:maxLoggedError], "") + "… (truncated)"
 }

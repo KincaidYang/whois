@@ -28,12 +28,15 @@ import (
 func setupBatchTest(t *testing.T, enabled bool, maxItems int) {
 	t.Helper()
 	oldCache, oldLimiter := config.CacheManager, config.ConcurrencyLimiter
+	oldCacheOnly := config.CacheOnlyLimiter
 	oldEnabled, oldMax := config.BatchEnabled, config.BatchMaxItems
 	config.CacheManager = utils.NewMemoryCache(100, time.Minute, 0)
 	config.ConcurrencyLimiter = make(chan struct{}, 4)
+	config.CacheOnlyLimiter = make(chan struct{}, 1)
 	config.BatchEnabled, config.BatchMaxItems = enabled, maxItems
 	t.Cleanup(func() {
 		config.CacheManager, config.ConcurrencyLimiter = oldCache, oldLimiter
+		config.CacheOnlyLimiter = oldCacheOnly
 		config.BatchEnabled, config.BatchMaxItems = oldEnabled, oldMax
 	})
 }
@@ -382,6 +385,15 @@ func TestRejectedToolCallsAreMetered(t *testing.T) {
 		t.Errorf("cached lookup with every slot taken: %v, %s", err, toolText(t, result))
 	}
 
+	// Unless every place for those is taken as well.
+	config.CacheOnlyLimiter <- struct{}{}
+	result, _, err = whoisLookup(context.Background(), nil, &WhoisInput{Query: "cached.com"})
+	if err != nil || !result.IsError || !strings.Contains(toolText(t, result), "too many concurrent requests") {
+		t.Errorf("cached lookup with nothing free: %v, %s", err, toolText(t, result))
+	}
+	<-config.CacheOnlyLimiter
+	lookupBefore++
+
 	if got := counter(toolTypeLookup, "429"); got != lookupBefore+1 {
 		t.Errorf("lookup 429 count = %v, want %v", got, lookupBefore+1)
 	}
@@ -527,5 +539,48 @@ func TestDisconnectReleasesConcurrencySlot(t *testing.T) {
 			t.Fatalf("concurrency slot still held %v after the client disconnected", 3*time.Second)
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// TestSubscriptionsRefused verifies the server neither announces list changes
+// nor keeps a subscriptions/listen stream open.
+func TestSubscriptionsRefused(t *testing.T) {
+	setupBatchTest(t, false, 10)
+	srv := httptest.NewServer(NewHandler("test"))
+	defer srv.Close()
+
+	post := func(method, params string) string {
+		t.Helper()
+		body := `{"jsonrpc":"2.0","id":1,"method":"` + method + `","params":{` + params + `"_meta":{` +
+			`"io.modelcontextprotocol/protocolVersion":"2026-07-28",` +
+			`"io.modelcontextprotocol/clientInfo":{"name":"test","version":"1"},` +
+			`"io.modelcontextprotocol/clientCapabilities":{}}}}`
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("Mcp-Protocol-Version", "2026-07-28")
+		req.Header.Set("Mcp-Method", method)
+		resp, err := srv.Client().Do(req)
+		if err != nil {
+			t.Fatalf("%s: %v", method, err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		data, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatalf("%s: the response stream did not end: %v", method, err)
+		}
+		return string(data)
+	}
+
+	if got := post("server/discover", ""); !strings.Contains(got, `"tools":{`) || strings.Contains(got, "listChanged") {
+		t.Errorf("discover: want tools without listChanged, got %s", got)
+	}
+	if got := post("subscriptions/listen", `"notifications":{"toolsListChanged":true},`); !strings.Contains(got, "-32601") {
+		t.Errorf("listen: want a refusal, got %s", got)
 	}
 }

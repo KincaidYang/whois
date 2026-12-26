@@ -13,6 +13,7 @@ import (
 	"github.com/KincaidYang/whois/internal/handlers"
 	"github.com/KincaidYang/whois/internal/metrics"
 	"github.com/KincaidYang/whois/internal/utils"
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -66,21 +67,21 @@ func whoisLookup(ctx context.Context, _ *mcp.CallToolRequest, input *WhoisInput)
 	// MCP requests consume the same upstream resources as plain HTTP queries,
 	// so they share the concurrency limiter, the per-request timeout, and the
 	// graceful-shutdown wait group used by the main handler. As there, a call
-	// that finds every slot taken can still be answered from the cache.
+	// that finds every slot taken can still be answered from the cache. Over
+	// HTTP the request was admitted as a whole (admitMCP in main.go), and
+	// Admit keeps to that.
 	config.Wg.Add(1)
 	defer config.Wg.Done()
 
 	ctx, cancel := context.WithTimeout(ctx, config.RequestTimeout)
 	defer cancel()
 
-	hasSlot := true
-	select {
-	case config.ConcurrencyLimiter <- struct{}{}:
-		defer func() { <-config.ConcurrencyLimiter }()
-	default:
-		hasSlot = false
-		ctx = handlers.WithoutUpstream(ctx)
+	ctx, release, ok := handlers.Admit(ctx)
+	if !ok {
+		countTool(toolTypeLookup, http.StatusTooManyRequests)
+		return errorResult("too many concurrent requests"), nil, nil
 	}
+	defer release()
 
 	kind, query := utils.ClassifyResource(strings.TrimSpace(strings.ToLower(input.Query)))
 
@@ -99,7 +100,7 @@ func whoisLookup(ctx context.Context, _ *mcp.CallToolRequest, input *WhoisInput)
 		return errorResult("Invalid input: please provide a valid domain, IP address, or ASN"), nil, nil
 	}
 
-	if !hasSlot && rc.StatusCode() == http.StatusTooManyRequests {
+	if !handlers.HasSlot(ctx) && rc.StatusCode() == http.StatusTooManyRequests {
 		countTool(toolTypeLookup, http.StatusTooManyRequests)
 		return errorResult("too many concurrent requests"), nil, nil
 	}
@@ -132,18 +133,15 @@ func whoisBatchLookup(ctx context.Context, _ *mcp.CallToolRequest, input *BatchI
 	}
 
 	config.Wg.Add(1)
-	select {
-	case config.ConcurrencyLimiter <- struct{}{}:
-	default:
-		config.Wg.Done()
+	defer config.Wg.Done()
+
+	ctx, release, _ := handlers.Admit(ctx)
+	defer release()
+	if !handlers.HasSlot(ctx) {
 		slog.WarnContext(ctx, "rate limit reached", "path", "/mcp")
 		countTool(toolTypeBatch, http.StatusTooManyRequests)
 		return errorResult("too many concurrent requests"), nil, nil
 	}
-	defer func() {
-		config.Wg.Done()
-		<-config.ConcurrencyLimiter
-	}()
 
 	retryAfter, tooLarge := config.AuthClientFromContext(ctx).ChargeBatch(time.Now(), len(input.Queries))
 	switch {
@@ -224,6 +222,18 @@ func withCacheHints(next mcp.MethodHandler) mcp.MethodHandler {
 	}
 }
 
+// withoutListen refuses subscriptions/listen, which the SDK answers with a
+// stream that stays open until the client leaves. There is nothing to
+// subscribe to: the tool list never changes.
+func withoutListen(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+		if method == "subscriptions/listen" {
+			return nil, &jsonrpc.Error{Code: jsonrpc.CodeMethodNotFound, Message: "subscriptions are not supported"}
+		}
+		return next(ctx, method, req)
+	}
+}
+
 // readOnly marks a tool as one that only reads. Every tool here answers a
 // lookup and changes nothing, which lets clients skip the confirmation
 // prompt they put in front of tools that can act. DestructiveHint is left
@@ -239,8 +249,11 @@ func NewHandler(version string) http.Handler {
 	server := mcp.NewServer(&mcp.Implementation{
 		Name:    "whois",
 		Version: version,
-	}, nil)
-	server.AddReceivingMiddleware(withCacheHints)
+	}, &mcp.ServerOptions{
+		// Without this the SDK announces listChanged for the tools.
+		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
+	})
+	server.AddReceivingMiddleware(withCacheHints, withoutListen)
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "whois_lookup",

@@ -17,8 +17,12 @@ import (
 	"net/http"
 	"net/netip"
 	"slices"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"syscall"
+
+	"golang.org/x/net/idna"
 )
 
 // ErrBlockedAddress is returned when an upstream connection or redirect
@@ -185,9 +189,9 @@ func Control(_, address string, _ syscall.RawConn) error {
 
 // CheckRedirect is an http.Client CheckRedirect policy for upstream
 // requests: at most maxRedirects hops, never from https down to http, and
-// never to a literal blocked IP. (Hostnames are checked at dial time by
-// Control; a proxied client, whose target the proxy resolves, gets only the
-// literal-IP check.)
+// never to a host that names a blocked address (see checkHost). Hostnames are
+// checked at dial time by Control; a proxied client, whose target the proxy
+// resolves, gets only the check here.
 func CheckRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= maxRedirects {
 		return fmt.Errorf("stopped after %d redirects", maxRedirects)
@@ -201,8 +205,83 @@ func CheckRedirect(req *http.Request, via []*http.Request) error {
 	if allowPrivate.Load() {
 		return nil
 	}
-	if addr, err := netip.ParseAddr(req.URL.Hostname()); err == nil && blocked(addr) {
-		return fmt.Errorf("%w: redirect to %s", ErrBlockedAddress, addr)
+	if err := checkHost(req.URL.Hostname()); err != nil {
+		return fmt.Errorf("redirect refused: %w", err)
 	}
 	return nil
+}
+
+// localSuffixes are the endings of names that only exist on the local machine
+// or network.
+var localSuffixes = []string{".localhost", ".local", ".internal"}
+
+// checkHost refuses a URL host that is a blocked address in any spelling a
+// resolver accepts, or a name that only has a local meaning: one without a dot
+// ("localhost", a neighbour's host name) or under a local suffix.
+func checkHost(host string) error {
+	// net/http maps a non-ASCII host this way before using it, and full-width
+	// digits come out as ASCII ones.
+	if ascii, err := idna.Lookup.ToASCII(host); err == nil {
+		host = ascii
+	}
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+
+	addr, err := netip.ParseAddr(host)
+	if err != nil && lastLabelIsNumber(host) {
+		// Not a name: no top-level domain is a number.
+		var ok bool
+		if addr, ok = parseLooseIPv4(host); !ok {
+			return fmt.Errorf("%w: %.120q", ErrBlockedAddress, host)
+		}
+		err = nil
+	}
+	if err == nil {
+		if blocked(addr) {
+			return fmt.Errorf("%w: %.120s", ErrBlockedAddress, addr)
+		}
+		return nil
+	}
+	if !strings.Contains(host, ".") ||
+		slices.ContainsFunc(localSuffixes, func(s string) bool { return strings.HasSuffix(host, s) }) {
+		return fmt.Errorf("%w: %.120q", ErrBlockedAddress, host)
+	}
+	return nil
+}
+
+// lastLabelIsNumber reports whether host ends in a label that is a decimal or
+// hexadecimal number, which makes resolvers read the whole as an IPv4 address.
+func lastLabelIsNumber(host string) bool {
+	last := host[strings.LastIndex(host, ".")+1:]
+	digits, hex := strings.CutPrefix(last, "0x")
+	if hex {
+		return strings.Trim(digits, "0123456789abcdef") == ""
+	}
+	return last != "" && strings.Trim(last, "0123456789") == ""
+}
+
+// parseLooseIPv4 reads the IPv4 spellings of inet_aton, which many resolvers
+// accept: one to four parts, each decimal, octal (leading 0) or hexadecimal
+// (leading 0x), the last one filling the remaining bytes. 127.0.0.1 can be
+// written 2130706433, 0x7f.1 or 0177.0.0.1.
+func parseLooseIPv4(host string) (netip.Addr, bool) {
+	parts := strings.Split(host, ".")
+	if len(parts) > 4 {
+		return netip.Addr{}, false
+	}
+	var v uint64
+	for i, part := range parts {
+		n, err := strconv.ParseUint(part, 0, 32)
+		if err != nil {
+			return netip.Addr{}, false
+		}
+		bits := 8
+		if i == len(parts)-1 {
+			bits = 8 * (5 - len(parts))
+		}
+		if n >= 1<<bits {
+			return netip.Addr{}, false
+		}
+		v = v<<bits | n
+	}
+	return netip.AddrFrom4([4]byte{byte(v >> 24), byte(v >> 16), byte(v >> 8), byte(v)}), true
 }

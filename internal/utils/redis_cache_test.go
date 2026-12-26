@@ -461,3 +461,44 @@ func TestRedisCacheCloseIdempotent(t *testing.T) {
 		t.Fatalf("second Close: %v", err)
 	}
 }
+
+// TestRedisCachePoolTimeoutKeepsHealth verifies that running out of pooled
+// connections is reported as an error but does not mark Redis unhealthy.
+func TestRedisCachePoolTimeoutKeepsHealth(t *testing.T) {
+	srv := newFakeRedisServer(t)
+	// Without a pipeline pool, Get's pipeline shares the one connection.
+	client := redis.NewClient(&redis.Options{Addr: srv.addr(), PoolSize: 1, PipelinePoolSize: -1, PoolTimeout: 10 * time.Millisecond, MaxRetries: -1})
+	t.Cleanup(func() { _ = client.Close() })
+	rc := NewRedisCache(client)
+	t.Cleanup(func() { _ = rc.Close() })
+	if !rc.IsHealthy() {
+		t.Fatal("not healthy at the start")
+	}
+
+	conn := client.Conn() // takes the only connection once used
+	t.Cleanup(func() { _ = conn.Close() })
+	if err := conn.Ping(t.Context()).Err(); err != nil {
+		t.Fatal(err)
+	}
+	_, getErr := rc.Get(t.Context(), "k")
+	for op, err := range map[string]error{
+		"Get": getErr, "Set": rc.Set(t.Context(), "k", "v", time.Minute), "Del": rc.Del(t.Context(), "k"),
+	} {
+		if !errors.Is(err, redis.ErrPoolTimeout) {
+			t.Errorf("%s: got %v, want ErrPoolTimeout", op, err)
+		}
+	}
+	if !rc.IsHealthy() {
+		t.Error("a pool timeout marked Redis unhealthy")
+	}
+}
+
+func TestLoggedError(t *testing.T) {
+	if got := LoggedError(errors.New("short")); got != "short" {
+		t.Errorf("got %q", got)
+	}
+	got := LoggedError(errors.New("a" + strings.Repeat("é", maxLoggedError)))
+	if len(got) > maxLoggedError+len("… (truncated)") || !strings.HasSuffix(got, "é… (truncated)") {
+		t.Errorf("got %d bytes ending in %q", len(got), got[len(got)-20:])
+	}
+}

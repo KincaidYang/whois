@@ -38,7 +38,7 @@ func (s *AuthKeySpec) UnmarshalYAML(value *yaml.Node) error {
 		switch name {
 		case "key", "name", "rateLimit":
 		default:
-			return fmt.Errorf("unknown field %q in auth.keys entry", name)
+			return fmt.Errorf("auth.keys entry on line %d %w", value.Line, errUnknownAuthField)
 		}
 	}
 	type plain AuthKeySpec
@@ -112,7 +112,7 @@ type Config struct {
 		// MemoryMaxBytes bounds the total size (keys+values, in bytes) of the
 		// in-memory cache; entries are evicted LRU past this even if
 		// MemoryMaxSize hasn't been reached (default: 268435456, 256 MiB).
-		// Large raw/unparsed WHOIS responses (up to ~1.5 MiB each) can
+		// Large raw/unparsed WHOIS responses (up to 512 KiB each) can
 		// otherwise reach MemoryMaxSize entries well before an entry-count
 		// limit alone would evict anything. 0 disables the byte budget.
 		MemoryMaxBytes int64 `json:"memoryMaxBytes" yaml:"memoryMaxBytes"`
