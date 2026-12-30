@@ -9,7 +9,9 @@ README covers what it does and how it is configured.
   improving what is there to adding features, dependencies or coordination
   between instances.
 - Be considerate to registries: no racing of WHOIS against RDAP, no second
-  WHOIS query to the registrar, no WHOIS retry when RDAP fails.
+  WHOIS query to the registrar, no WHOIS retry when RDAP fails. The one repeat
+  is a WHOIS connection reset before any reply: one other address of the same
+  server is asked, once.
 - The HTTP API, configuration keys and MCP tool inputs are stable within 1.x
   (see "Versioning & Stability" in `README_EN.md`).
 - Return what the registry said. Leave a field out rather than guess it.
