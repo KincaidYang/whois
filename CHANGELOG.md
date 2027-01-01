@@ -57,6 +57,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `whois_upstream_errors_total`.
 - `.hk` and `.香港` results include `secureDNS` again. HKIRC now prints the
   value on the line after `DNSSEC:`, where it was not found.
+- When a WHOIS server resets the connection without sending anything, one other
+  address of the same server is asked, once. Some of the addresses behind
+  `whois.hkirc.hk` reset every query, so `.hk` and `.香港` lookups that landed on
+  one failed with 500 although the others were working.
 - Running out of Redis connections under load no longer counts as a Redis
   failure, which sent every request to the in-memory cache for up to 30 seconds.
 
