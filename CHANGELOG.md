@@ -49,6 +49,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   not only for IDNs), the `Cache-Control` values with authentication or
   `?refresh`, what the two concurrency limits cover, and which errors carry
   status 405 or no `Retry-After`. The service itself behaves as before.
+- Built-in IANA server lists refreshed (January 2027): `.gf` and `.mq` gained
+  an RDAP server, so their lookups go to RDAP first, and their WHOIS servers
+  moved to `whois.nic.gf` and `whois.nic.mq`. `.bd` gained a WHOIS server; its
+  lookups answered 404 before and now return the unparsed WHOIS text. 21 brand
+  TLDs, among them `.sony`, `.toyota`, `.honda`, `.panasonic` and `.sharp`, no
+  longer have a WHOIS server — they are still served over RDAP, and `?raw=1`
+  answers 404.
 
 ### Fixed
 - `.cn`, `.中国` and `.中國` lookups that CNNIC refuses with "Queried interval
