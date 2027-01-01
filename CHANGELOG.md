@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0] - 2027-01-01
+
+🎉 Happy New Year 2027! 新年快乐！🎆🧧🥳
+
 ### Added
 - `.ac`, `.ag`, `.bz`, `.ch`, `.gl`, `.lc`, `.li`, `.mn`, `.sb`, `.sh`, `.so`
   and `.vc` domains are looked up over RDAP. Their registries run RDAP servers
@@ -1077,6 +1081,7 @@ See the [release notes](https://github.com/KincaidYang/whois/releases/tag/v0.6.0
 See the [GitHub releases page](https://github.com/KincaidYang/whois/releases)
 for 0.5.x and earlier.
 
+[1.8.0]: https://github.com/KincaidYang/whois/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/KincaidYang/whois/compare/v1.6.2...v1.7.0
 [1.6.2]: https://github.com/KincaidYang/whois/compare/v1.6.1...v1.6.2
 [1.6.1]: https://github.com/KincaidYang/whois/compare/v1.6.0...v1.6.1
